@@ -36,10 +36,19 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
-      - name: Accept Android SDK licenses
+      - name: Accept Android SDK licenses and install required packages
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
+          SDK_BIN="$(command -v sdkmanager)"
+          echo "Using sdkmanager: $SDK_BIN"
+          yes | "$SDK_BIN" --licenses >/dev/null || true
+          "$SDK_BIN" --install "platform-tools" "build-tools;37.0.0" "platforms;android-37.0"
+          echo "Installed platforms:"
+          ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/platforms"
+          echo "Installed build-tools:"
+          ls -1 "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools"
 
       - name: Restore debug signing keystore
         run: |
