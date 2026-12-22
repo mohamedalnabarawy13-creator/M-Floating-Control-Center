@@ -1,0 +1,6 @@
+{
+  "name": "M FLOATING",
+  "description": "نظام النوافذ العائمة ومركز التحكم الذكي لتطبيقات الأندرويد مع تسجيل الشاشة وقفلها وإدارة القوائم المستقلة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

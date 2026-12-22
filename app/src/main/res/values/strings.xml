@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">M FLOATING</string>
+    <string name="overlay_service_channel_name">خدمة M FLOATING العائمة</string>
+    <string name="overlay_service_channel_desc">تبقي زر التحكم العائم نشطًا فوق التطبيقات المحددة</string>
+    <string name="overlay_notification_title">M FLOATING نشط</string>
+    <string name="overlay_notification_text">اضغط للفتح أو التحكم في الزر العائم</string>
+    <string name="overlay_notification_stop">إيقاف</string>
+    <string name="overlay_notification_show_panel">فتح اللوحة</string>
+    <string name="recording_channel_name">تسجيل الشاشة</string>
+    <string name="recording_channel_desc">إشعار حالة تسجيل الشاشة النشط عبر MediaProjection</string>
+    <string name="recording_notification_title">جاري تسجيل الشاشة</string>
+    <string name="recording_notification_text">يتم الحفظ في Movies/M_FLOATING</string>
+    <string name="recording_notification_stop">إيقاف التسجيل</string>
+    <string name="device_admin_label">M FLOATING - قفل الشاشة</string>
+    <string name="device_admin_description">يُستخدم هذا الإذن فقط لتنفيذ أمر قفل الشاشة الآمن عند ضغط المستخدم على اختصار القفل داخل لوحة M FLOATING.</string>
+    <string name="fgs_special_use_desc">Displays a user-configured floating control bubble and quick launcher panel over selected apps and games.</string>
+</resources>

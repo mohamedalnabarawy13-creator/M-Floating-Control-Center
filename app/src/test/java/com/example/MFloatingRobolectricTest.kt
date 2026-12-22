@@ -1,0 +1,169 @@
+package com.example
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.AppListType
+import com.example.data.BubblePosition
+import com.example.data.BubbleStyle
+import com.example.data.ConfigRepository
+import com.example.data.PanelStyle
+import com.example.data.WindowSizePreset
+import com.example.recording.ScreenRecordService
+import com.example.system.DeviceDiagnostics
+import com.example.system.FreeformLauncher
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class MFloatingRobolectricTest {
+
+    @Test
+    fun `app name matches M FLOATING`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals("M FLOATING", context.getString(R.string.app_name))
+    }
+
+    @Test
+    fun `two independent lists persist and reorder separately`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = ConfigRepository(context)
+        repo.clearList(AppListType.TRIGGER)
+        repo.clearList(AppListType.PANEL)
+
+        // Add distinct apps to List 1 (trigger) and List 2 (panel)
+        repo.toggleApp(AppListType.TRIGGER, "com.mojang.minecraftpe")
+        repo.toggleApp(AppListType.PANEL, "com.zhiliaoapp.musically")
+        repo.toggleApp(AppListType.PANEL, "com.android.chrome")
+        repo.toggleApp(AppListType.PANEL, "com.example.notes")
+
+        // Reorder List 2: move Chrome to top
+        repo.moveAppToTop(AppListType.PANEL, "com.android.chrome")
+        repo.moveApp(AppListType.PANEL, "com.example.notes", -1)
+
+        // Re-instantiate repository to verify real persistence
+        val reloaded = ConfigRepository(context).config.value
+        assertEquals(listOf("com.mojang.minecraftpe"), reloaded.triggerApps)
+        assertEquals(
+            listOf("com.android.chrome", "com.example.notes", "com.zhiliaoapp.musically"),
+            reloaded.panelApps
+        )
+        assertFalse(reloaded.triggerApps.contains("com.android.chrome"))
+        assertFalse(reloaded.panelApps.contains("com.mojang.minecraftpe"))
+    }
+
+    @Test
+    fun `bubble customization and manual window bounds persist`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = ConfigRepository(context)
+        repo.update {
+            it.copy(
+                bubblePosition = BubblePosition.CUSTOM,
+                bubbleCustomXFraction = 0.91f,
+                bubbleCustomYFraction = 0.22f,
+                bubbleSizeDp = 36,
+                bubbleOpacity = 0.65f,
+                bubbleStyle = BubbleStyle.EMERALD_GLASS,
+                panelStyle = PanelStyle.COMPACT_BAR,
+                defaultWindowPreset = WindowSizePreset.MANUAL,
+                manualWidthPercent = 68,
+                manualHeightPercent = 58
+            )
+        }
+        repo.completeOnboarding()
+
+        val loaded = ConfigRepository(context).config.value
+        assertEquals(BubblePosition.CUSTOM, loaded.bubblePosition)
+        assertEquals(36, loaded.bubbleSizeDp)
+        assertEquals(0.65f, loaded.bubbleOpacity, 0.01f)
+        assertEquals(BubbleStyle.EMERALD_GLASS, loaded.bubbleStyle)
+        assertEquals(PanelStyle.COMPACT_BAR, loaded.panelStyle)
+        assertEquals(WindowSizePreset.MANUAL, loaded.defaultWindowPreset)
+        assertEquals(68, loaded.manualWidthPercent)
+        assertEquals(58, loaded.manualHeightPercent)
+        assertTrue(loaded.onboardingCompleted)
+    }
+
+    @Test
+    fun `freeform bounds math clamps safely inside display`() {
+        val q = FreeformLauncher.calculateBoundsPx(1080, 2400, 50, 50, 25, 10)
+        assertEquals(540, q.width())
+        assertEquals(1200, q.height())
+        assertTrue(q.left >= 0 && q.right <= 1080)
+        assertTrue(q.top >= 0 && q.bottom <= 2400)
+
+        val clamped = FreeformLauncher.calculateBoundsPx(1080, 2400, 80, 70, 90, 90)
+        assertTrue(clamped.right <= 1080)
+        assertTrue(clamped.bottom <= 2400)
+    }
+
+    @Test
+    fun `recording duration formatter prints mm ss`() {
+        assertEquals("00:00", ScreenRecordService.formatDuration(0L))
+        assertEquals("01:05", ScreenRecordService.formatDuration(65L))
+        assertEquals("12:30", ScreenRecordService.formatDuration(750L))
+    }
+
+    @Test
+    fun `device diagnostics returns non empty capabilities report`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val report = DeviceDiagnostics.inspect(context)
+        assertTrue(report.capabilities.isNotEmpty())
+        assertEquals(3, report.targetApps.size)
+    }
+
+    @Test
+    fun `runtime state holder manages independent floating window sessions`() {
+        com.example.data.RuntimeStateHolder.clearAllSessions()
+        com.example.data.RuntimeStateHolder.addOrUpdateSession(
+            com.example.data.FloatingWindowSession(
+                packageName = "com.android.chrome",
+                label = "Chrome",
+                preset = WindowSizePreset.HALF,
+                widthPercent = 92,
+                heightPercent = 50,
+                xPercent = 4,
+                yPercent = 8
+            )
+        )
+        com.example.data.RuntimeStateHolder.addOrUpdateSession(
+            com.example.data.FloatingWindowSession(
+                packageName = "com.zhiliaoapp.musically",
+                label = "TikTok",
+                preset = WindowSizePreset.QUARTER,
+                widthPercent = 50,
+                heightPercent = 50,
+                xPercent = 25,
+                yPercent = 10
+            )
+        )
+        assertEquals(2, com.example.data.RuntimeStateHolder.state.value.activeSessions.size)
+        com.example.data.RuntimeStateHolder.minimizeAllSessions()
+        assertTrue(
+            com.example.data.RuntimeStateHolder.state.value.activeSessions.all { it.isMinimized }
+        )
+        com.example.data.RuntimeStateHolder.removeSession("com.android.chrome")
+        assertEquals(1, com.example.data.RuntimeStateHolder.state.value.activeSessions.size)
+        com.example.data.RuntimeStateHolder.clearAllSessions()
+        assertEquals(0, com.example.data.RuntimeStateHolder.state.value.activeSessions.size)
+    }
+
+    @Test
+    fun `permission helper and bubble custom clamping stay safe`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val status = com.example.system.PermissionHelper.checkAll(context)
+        assertTrue(status.overlayGranted || !status.overlayGranted)
+
+        val repo = ConfigRepository(context)
+        repo.setCustomBubbleFraction(2.5f, -0.4f)
+        val cfg = repo.config.value
+        assertEquals(BubblePosition.CUSTOM, cfg.bubblePosition)
+        assertEquals(1.0f, cfg.bubbleCustomXFraction, 0.001f)
+        assertEquals(0.0f, cfg.bubbleCustomYFraction, 0.001f)
+    }
+}

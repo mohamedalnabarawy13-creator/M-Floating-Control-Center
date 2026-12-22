@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="obsidian_bg">#090C0F</color>
+    <color name="graphite_surface">#11161C</color>
+    <color name="gold_primary">#D4AF37</color>
+    <color name="emerald_accent">#10B981</color>
+    <color name="ivory_text">#F4F1EA</color>
+    <color name="danger_red">#EF4444</color>
+</resources>
