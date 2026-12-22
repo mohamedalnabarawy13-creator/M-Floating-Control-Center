@@ -34,7 +34,9 @@ import com.example.R
 import com.example.data.BubblePosition
 import com.example.data.ConfigRepository
 import com.example.data.InstalledAppsRepository
+import com.example.data.LaunchMode
 import com.example.data.MFloatingConfig
+import com.example.data.PanelStyle
 import com.example.data.RuntimeStateHolder
 import com.example.data.WindowSizePreset
 import com.example.recording.ScreenRecordService
@@ -76,6 +78,7 @@ class FloatingOverlayService : Service() {
     private var lastPanelRecordingState: Boolean = false
     private var lastPanelSessionsCount: Int = 0
     private var lastPanelSessionsSignature: String = ""
+    private var lastPendingBlockedPkg: String? = null
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -189,7 +192,8 @@ class FloatingOverlayService : Service() {
                     val structureChanged =
                         runtime.isRecording != lastPanelRecordingState ||
                             runtime.activeSessions.size != lastPanelSessionsCount ||
-                            sessionsSig != lastPanelSessionsSignature
+                            sessionsSig != lastPanelSessionsSignature ||
+                            runtime.pendingBlockedApp?.first != lastPendingBlockedPkg
 
                     if (structureChanged) {
                         rebuildPanel(configRepo.config.value)
@@ -427,17 +431,39 @@ class FloatingOverlayService : Service() {
 
     private fun rebuildPanel(config: MFloatingConfig) {
         val (sw, sh) = FreeformLauncher.getDisplayBounds(this)
+        val runtimeSnapshot = RuntimeStateHolder.state.value
+        val isShowingBlocked = runtimeSnapshot.pendingBlockedApp != null
+        val isSidebarMode = !isShowingBlocked && config.panelStyle == PanelStyle.SIDEBAR_DOCK
+
+        val effectiveW = when {
+            isShowingBlocked -> (sw * 0.80f).toInt().coerceIn(dp(270), dp(420))
+            isSidebarMode -> dp(64)
+            else -> panelWidthPx.coerceIn(dp(230), (sw * 0.96f).toInt())
+        }
+        val effectiveH = when {
+            isShowingBlocked -> (sh * 0.56f).toInt().coerceIn(dp(300), dp(440))
+            isSidebarMode -> (sh * 0.78f).toInt().coerceIn(dp(280), dp(520))
+            else -> panelHeightPx.coerceIn(dp(230), (sh * 0.88f).toInt())
+        }
+
         val callbacks = OverlayPanelBuilder.PanelCallbacks(
-            onLaunchApp = { pkg, label, preset ->
+            onLaunchApp = { pkg, label, preset, mode, forceFullscreen ->
                 val result = FreeformLauncher.launchNativeApp(
                     context = this,
                     packageName = pkg,
                     label = label,
                     config = configRepo.config.value,
-                    presetOverride = preset
+                    presetOverride = preset,
+                    launchMode = mode,
+                    forceAllowFullscreen = forceFullscreen
                 )
-                Toast.makeText(this, result.messageAr, Toast.LENGTH_SHORT).show()
-                hidePanel()
+                if (result.blockedFullscreen) {
+                    // Stay inside overlay over Minecraft and show the actionable warning card!
+                    rebuildPanel(configRepo.config.value)
+                } else {
+                    Toast.makeText(this, result.messageAr, Toast.LENGTH_LONG).show()
+                    hidePanel()
+                }
             },
             onSelectPreset = { preset ->
                 configRepo.update { it.copy(defaultWindowPreset = preset) }
@@ -464,21 +490,37 @@ class FloatingOverlayService : Service() {
                     hidePanel()
                 }
             },
-            onMinimizePanel = { hidePanel() },
+            onMinimizePanel = {
+                RuntimeStateHolder.setPendingBlockedApp(null)
+                hidePanel()
+            },
             onMinimizeAllSessions = { RuntimeStateHolder.minimizeAllSessions() },
             onCloseAllSessions = { RuntimeStateHolder.clearAllSessions() },
             onRemoveSession = { pkg -> RuntimeStateHolder.removeSession(pkg) },
             onToggleMinimizeSession = { pkg -> RuntimeStateHolder.toggleMinimizeSession(pkg) },
             onReturnToMain = {
+                RuntimeStateHolder.setPendingBlockedApp(null)
                 hidePanel()
                 FreeformLauncher.returnToMainApp(this)
+            },
+            onOpenDeveloperOptions = {
+                hidePanel()
+                PermissionHelper.openSafe(this, PermissionHelper.developerOptionsIntent())
+            },
+            onOpenHyperOsFloatingSettings = {
+                hidePanel()
+                FreeformLauncher.openHyperOsFloatingSettings(this)
+            },
+            onDismissBlockedWarning = {
+                RuntimeStateHolder.setPendingBlockedApp(null)
+                rebuildPanel(configRepo.config.value)
             },
             onDragPanel = { dx, dy ->
                 val (curW, curH) = FreeformLauncher.getDisplayBounds(this)
                 val p = panelParams ?: return@PanelCallbacks
                 val v = panelView ?: return@PanelCallbacks
-                p.x = (p.x + dx).toInt().coerceIn(0, (curW - panelWidthPx).coerceAtLeast(0))
-                p.y = (p.y + dy).toInt().coerceIn(0, (curH - panelHeightPx).coerceAtLeast(0))
+                p.x = (p.x + dx).toInt().coerceIn(0, (curW - p.width).coerceAtLeast(0))
+                p.y = (p.y + dy).toInt().coerceIn(0, (curH - p.height).coerceAtLeast(0))
                 runCatching { windowManager.updateViewLayout(v, p) }
             },
             onResizePanel = { dw, dh ->
@@ -493,28 +535,47 @@ class FloatingOverlayService : Service() {
             }
         )
 
-        val runtimeSnapshot = RuntimeStateHolder.state.value
         lastPanelRecordingState = runtimeSnapshot.isRecording
         lastPanelSessionsCount = runtimeSnapshot.activeSessions.size
         lastPanelSessionsSignature = runtimeSnapshot.activeSessions.joinToString("|") {
             "${it.packageName}:${it.isMinimized}:${it.preset.name}"
         }
+        lastPendingBlockedPkg = runtimeSnapshot.pendingBlockedApp?.first
 
         val view = OverlayPanelBuilder.buildPanelView(
             context = this,
             config = config,
             runtime = runtimeSnapshot,
             appsRepo = appsRepo,
-            panelWidthPx = panelWidthPx,
-            panelHeightPx = panelHeightPx,
+            panelWidthPx = effectiveW,
+            panelHeightPx = effectiveH,
             callbacks = callbacks
         )
+
+        val targetX = when {
+            isShowingBlocked -> ((sw - effectiveW) / 2).coerceAtLeast(0)
+            isSidebarMode -> {
+                val placeRight = config.bubblePosition == BubblePosition.TOP_RIGHT ||
+                    config.bubblePosition == BubblePosition.CENTER_RIGHT
+                if (placeRight) (sw - effectiveW - dp(8)).coerceAtLeast(0) else dp(8)
+            }
+            else -> ((sw - effectiveW) / 2).coerceAtLeast(0)
+        }
+        val targetY = when {
+            isShowingBlocked -> ((sh - effectiveH) / 2).coerceAtLeast(dp(24))
+            isSidebarMode -> ((sh - effectiveH) / 2).coerceAtLeast(dp(24))
+            else -> ((sh - effectiveH) / 3).coerceAtLeast(dp(48))
+        }
 
         if (isPanelAttached && panelParams != null) {
             val oldView = panelView
             val params = panelParams!!
-            params.width = panelWidthPx
-            params.height = panelHeightPx
+            params.width = effectiveW
+            params.height = effectiveH
+            if (isShowingBlocked || isSidebarMode) {
+                params.x = targetX
+                params.y = targetY
+            }
             runCatching {
                 windowManager.addView(view, params)
                 oldView?.let { windowManager.removeView(it) }
@@ -522,16 +583,16 @@ class FloatingOverlayService : Service() {
             }
         } else {
             val params = WindowManager.LayoutParams(
-                panelWidthPx,
-                panelHeightPx,
+                effectiveW,
+                effectiveH,
                 overlayWindowType(),
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                     WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
                 PixelFormat.TRANSLUCENT
             ).apply {
                 gravity = Gravity.TOP or Gravity.LEFT
-                x = ((sw - panelWidthPx) / 2).coerceAtLeast(0)
-                y = ((sh - panelHeightPx) / 3).coerceAtLeast(dp(48))
+                x = targetX
+                y = targetY
             }
             runCatching {
                 windowManager.addView(view, params)

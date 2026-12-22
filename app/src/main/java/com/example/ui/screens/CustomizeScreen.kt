@@ -429,6 +429,15 @@ fun CustomizeScreen(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 ToggleSettingRow(
+                    title = "منع فتح التطبيقات بملء الشاشة تلقائيًا",
+                    subtitle = "عند عدم تفعيل النوافذ الحرة (Freeform) في HyperOS يعرض تنبيهًا وخيارات التفعيل بدل إغلاق/تغطية Minecraft",
+                    checked = config.preventAccidentalFullscreen,
+                    onCheckedChange = { checked -> onUpdateConfig { it.copy(preventAccidentalFullscreen = checked) } }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                ToggleSettingRow(
                     title = "إظهار الزر للمعاينة داخل M FLOATING",
                     subtitle = "يسهّل تجربة السحب والتخصيص قبل فتح Minecraft",
                     checked = config.alwaysShowInPreview,

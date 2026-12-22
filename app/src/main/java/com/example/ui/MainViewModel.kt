@@ -194,14 +194,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun launchNativeApp(
         packageName: String,
         label: String,
-        presetOverride: WindowSizePreset? = null
+        presetOverride: WindowSizePreset? = null,
+        launchMode: com.example.data.LaunchMode = com.example.data.LaunchMode.FREEFORM_FLOATING,
+        forceAllowFullscreen: Boolean = false
     ): LaunchResult {
         val result = FreeformLauncher.launchNativeApp(
             context = app,
             packageName = packageName,
             label = label,
             config = config.value,
-            presetOverride = presetOverride
+            presetOverride = presetOverride,
+            launchMode = launchMode,
+            forceAllowFullscreen = forceAllowFullscreen
         )
         showFeedback(result.messageAr, isError = !result.launched)
         return result

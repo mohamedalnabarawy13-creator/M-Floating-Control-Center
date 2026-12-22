@@ -19,37 +19,38 @@ class ConfigRepository(context: Context) {
         val triggerApps = readStringList(KEY_TRIGGER_APPS)
         val panelApps = readStringList(KEY_PANEL_APPS)
         val pos = runCatching {
-            BubblePosition.valueOf(prefs.getString(KEY_BUBBLE_POS, BubblePosition.TOP_RIGHT.name)!!)
-        }.getOrDefault(BubblePosition.TOP_RIGHT)
+            BubblePosition.valueOf(prefs.getString(KEY_BUBBLE_POS, BubblePosition.CENTER_LEFT.name)!!)
+        }.getOrDefault(BubblePosition.CENTER_LEFT)
         val style = runCatching {
             BubbleStyle.valueOf(prefs.getString(KEY_BUBBLE_STYLE, BubbleStyle.CIRCLE_GOLD.name)!!)
         }.getOrDefault(BubbleStyle.CIRCLE_GOLD)
         val panelStyle = runCatching {
-            PanelStyle.valueOf(prefs.getString(KEY_PANEL_STYLE, PanelStyle.OBSIDIAN_GOLD.name)!!)
-        }.getOrDefault(PanelStyle.OBSIDIAN_GOLD)
+            PanelStyle.valueOf(prefs.getString(KEY_PANEL_STYLE, PanelStyle.SIDEBAR_DOCK.name)!!)
+        }.getOrDefault(PanelStyle.SIDEBAR_DOCK)
         val preset = runCatching {
             WindowSizePreset.valueOf(
-                prefs.getString(KEY_WINDOW_PRESET, WindowSizePreset.HALF.name)!!
+                prefs.getString(KEY_WINDOW_PRESET, WindowSizePreset.FLOATING_CARD.name)!!
             )
-        }.getOrDefault(WindowSizePreset.HALF)
+        }.getOrDefault(WindowSizePreset.FLOATING_CARD)
 
         return MFloatingConfig(
             triggerApps = triggerApps,
             panelApps = panelApps,
             bubblePosition = pos,
-            bubbleCustomXFraction = prefs.getFloat(KEY_CUSTOM_X, 0.88f).coerceIn(0f, 1f),
-            bubbleCustomYFraction = prefs.getFloat(KEY_CUSTOM_Y, 0.16f).coerceIn(0f, 1f),
+            bubbleCustomXFraction = prefs.getFloat(KEY_CUSTOM_X, 0.03f).coerceIn(0f, 1f),
+            bubbleCustomYFraction = prefs.getFloat(KEY_CUSTOM_Y, 0.45f).coerceIn(0f, 1f),
             bubbleSizeDp = prefs.getInt(KEY_BUBBLE_SIZE, 40).coerceIn(32, 64),
-            bubbleOpacity = prefs.getFloat(KEY_BUBBLE_OPACITY, 0.85f).coerceIn(0.30f, 1f),
+            bubbleOpacity = prefs.getFloat(KEY_BUBBLE_OPACITY, 0.88f).coerceIn(0.30f, 1f),
             bubbleStyle = style,
             panelStyle = panelStyle,
             showOnlyOnTriggerApps = prefs.getBoolean(KEY_ONLY_TRIGGER_APPS, true),
             alwaysShowInPreview = prefs.getBoolean(KEY_PREVIEW_IN_APP, true),
+            preventAccidentalFullscreen = prefs.getBoolean(KEY_PREVENT_FULLSCREEN, true),
             defaultWindowPreset = preset,
-            manualWidthPercent = prefs.getInt(KEY_MANUAL_W, 72).coerceIn(30, 96),
-            manualHeightPercent = prefs.getInt(KEY_MANUAL_H, 62).coerceIn(25, 94),
-            manualXPercent = prefs.getInt(KEY_MANUAL_X, 14).coerceIn(0, 70),
-            manualYPercent = prefs.getInt(KEY_MANUAL_Y, 18).coerceIn(0, 75),
+            manualWidthPercent = prefs.getInt(KEY_MANUAL_W, 44).coerceIn(28, 96),
+            manualHeightPercent = prefs.getInt(KEY_MANUAL_H, 72).coerceIn(25, 94),
+            manualXPercent = prefs.getInt(KEY_MANUAL_X, 50).coerceIn(0, 70),
+            manualYPercent = prefs.getInt(KEY_MANUAL_Y, 14).coerceIn(0, 75),
             onboardingCompleted = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
         )
     }
@@ -178,6 +179,7 @@ class ConfigRepository(context: Context) {
             putString(KEY_PANEL_STYLE, cfg.panelStyle.name)
             putBoolean(KEY_ONLY_TRIGGER_APPS, cfg.showOnlyOnTriggerApps)
             putBoolean(KEY_PREVIEW_IN_APP, cfg.alwaysShowInPreview)
+            putBoolean(KEY_PREVENT_FULLSCREEN, cfg.preventAccidentalFullscreen)
             putString(KEY_WINDOW_PRESET, cfg.defaultWindowPreset.name)
             putInt(KEY_MANUAL_W, cfg.manualWidthPercent)
             putInt(KEY_MANUAL_H, cfg.manualHeightPercent)
@@ -201,6 +203,7 @@ class ConfigRepository(context: Context) {
         private const val KEY_PANEL_STYLE = "panel_style"
         private const val KEY_ONLY_TRIGGER_APPS = "only_trigger_apps"
         private const val KEY_PREVIEW_IN_APP = "preview_in_app"
+        private const val KEY_PREVENT_FULLSCREEN = "prevent_accidental_fullscreen"
         private const val KEY_WINDOW_PRESET = "window_preset"
         private const val KEY_MANUAL_W = "manual_w"
         private const val KEY_MANUAL_H = "manual_h"

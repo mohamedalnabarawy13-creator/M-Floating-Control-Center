@@ -166,4 +166,48 @@ class MFloatingRobolectricTest {
         assertEquals(1.0f, cfg.bubbleCustomXFraction, 0.001f)
         assertEquals(0.0f, cfg.bubbleCustomYFraction, 0.001f)
     }
+
+    @Test
+    fun `freeform intent flags exclude launch adjacent while split includes it`() {
+        val freeformFlags = FreeformLauncher.buildIntentFlags(com.example.data.LaunchMode.FREEFORM_FLOATING)
+        assertEquals(0, freeformFlags and android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+        assertTrue((freeformFlags and android.content.Intent.FLAG_ACTIVITY_NEW_TASK) != 0)
+        assertTrue((freeformFlags and android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK) != 0)
+
+        val splitFlags = FreeformLauncher.buildIntentFlags(com.example.data.LaunchMode.SPLIT_ADJACENT)
+        assertTrue((splitFlags and android.content.Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT) != 0)
+    }
+
+    @Test
+    fun `landscape floating card keeps game visible behind window`() {
+        val repo = ConfigRepository(ApplicationProvider.getApplicationContext())
+        val cfg = repo.config.value
+        val pcts = FreeformLauncher.presetPercentagesForOrientation(
+            WindowSizePreset.FLOATING_CARD,
+            2400,
+            1080,
+            cfg
+        )
+        assertTrue("Expected compact width < 50% in landscape, got ${pcts[0]}", pcts[0] < 50)
+        val rect = FreeformLauncher.calculateBoundsPx(2400, 1080, pcts[0], pcts[1], pcts[2], pcts[3])
+        assertTrue(rect.width() < 1200)
+        assertTrue(rect.right <= 2400 && rect.bottom <= 1080)
+    }
+
+    @Test
+    fun `sidebar dock style and preventAccidentalFullscreen persist`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val repo = ConfigRepository(context)
+        repo.update {
+            it.copy(
+                panelStyle = PanelStyle.SIDEBAR_DOCK,
+                preventAccidentalFullscreen = true,
+                defaultWindowPreset = WindowSizePreset.FLOATING_CARD
+            )
+        }
+        val reloaded = ConfigRepository(context).config.value
+        assertEquals(PanelStyle.SIDEBAR_DOCK, reloaded.panelStyle)
+        assertTrue(reloaded.preventAccidentalFullscreen)
+        assertEquals(WindowSizePreset.FLOATING_CARD, reloaded.defaultWindowPreset)
+    }
 }

@@ -91,4 +91,8 @@ object RuntimeStateHolder {
     fun setLastLaunchFeedback(note: String?) {
         _state.update { it.copy(lastLaunchFeedback = note) }
     }
+
+    fun setPendingBlockedApp(app: Pair<String, String>?) {
+        _state.update { it.copy(pendingBlockedApp = app) }
+    }
 }

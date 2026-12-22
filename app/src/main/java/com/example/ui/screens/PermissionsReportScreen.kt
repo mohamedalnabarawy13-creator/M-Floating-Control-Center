@@ -20,6 +20,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.CheckCircle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeveloperMode
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Lock
@@ -48,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.WindowSizePreset
 import com.example.system.CapabilityLevel
 import com.example.system.DeviceReport
+import com.example.system.FreeformLauncher
 import com.example.system.PermissionHelper
 import com.example.system.PermissionStatus
 import com.example.ui.components.LuxuryCard
@@ -264,23 +270,79 @@ fun PermissionsReportScreen(
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = {
-                        PermissionHelper.openSafe(context, PermissionHelper.developerOptionsIntent())
-                    },
-                    modifier = Modifier.testTag("open_developer_options_button"),
-                    border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold),
-                    shape = RoundedCornerShape(12.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DeveloperMode,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("فتح خيارات المطور (تمكين النوافذ الحرة)")
+                    OutlinedButton(
+                        onClick = {
+                            PermissionHelper.openSafe(context, PermissionHelper.developerOptionsIntent())
+                        },
+                        modifier = Modifier.testTag("open_developer_options_button"),
+                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeveloperMode,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("خيارات المطور (النوافذ الحرة)")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            FreeformLauncher.openHyperOsFloatingSettings(context)
+                        },
+                        modifier = Modifier.testTag("open_hyperos_sidebar_button"),
+                        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldBright),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("شريط HyperOS / Game Turbo")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(
+                                ClipData.newPlainText(
+                                    "ADB Freeform",
+                                    FreeformLauncher.ADB_FREEFORM_COMMAND
+                                )
+                            )
+                            Toast.makeText(
+                                context,
+                                "تم نسخ أمر ADB لتفعيل النوافذ الحرة",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        },
+                        modifier = Modifier.testTag("copy_adb_freeform_button"),
+                        border = BorderStroke(1.dp, CardStroke),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmIvory),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("نسخ أمر ADB لتفعيل Freeform")
+                    }
                 }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "لتفعيل النوافذ الحرة الحقيقية على Redmi 13: افتح خيارات المطور وفعّل «تمكين النوافذ الحرة» + «فرض قابلية تغيير حجم الأنشطة» ثم أعد تشغيل الهاتف، أو استخدم شريط Game Turbo / النوافذ العائمة الرسمي في HyperOS 3.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

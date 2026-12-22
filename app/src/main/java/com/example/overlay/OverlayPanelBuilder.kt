@@ -18,6 +18,7 @@ import android.widget.TextView
 import com.example.data.BubbleStyle
 import com.example.data.FloatingWindowSession
 import com.example.data.InstalledAppsRepository
+import com.example.data.LaunchMode
 import com.example.data.MFloatingConfig
 import com.example.data.PanelStyle
 import com.example.data.RuntimeState
@@ -73,7 +74,7 @@ object OverlayPanelBuilder {
         }
 
         val label = TextView(context).apply {
-            text = if (config.bubbleStyle == BubbleStyle.PILL_COMPACT) "M•" else "M"
+            text = if (config.bubbleStyle == BubbleStyle.PILL_COMPACT) "M•" else "♛"
             setTextColor(textColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, if (config.bubbleSizeDp <= 36) 13f else 15f)
             typeface = Typeface.DEFAULT_BOLD
@@ -100,7 +101,6 @@ object OverlayPanelBuilder {
         }
         container.addView(badge, badgeParams)
 
-        // Status accent dot (Emerald idle / Pulsing Red recording)
         val dotSize = dp(context, 8)
         val dot = View(context).apply {
             background = GradientDrawable().apply {
@@ -121,7 +121,13 @@ object OverlayPanelBuilder {
     }
 
     data class PanelCallbacks(
-        val onLaunchApp: (packageName: String, label: String, preset: WindowSizePreset) -> Unit,
+        val onLaunchApp: (
+            packageName: String,
+            label: String,
+            preset: WindowSizePreset,
+            mode: LaunchMode,
+            forceFullscreen: Boolean
+        ) -> Unit,
         val onSelectPreset: (WindowSizePreset) -> Unit,
         val onToggleRecording: () -> Unit,
         val onLockScreen: () -> Unit,
@@ -131,6 +137,9 @@ object OverlayPanelBuilder {
         val onRemoveSession: (String) -> Unit,
         val onToggleMinimizeSession: (String) -> Unit,
         val onReturnToMain: () -> Unit,
+        val onOpenDeveloperOptions: () -> Unit,
+        val onOpenHyperOsFloatingSettings: () -> Unit,
+        val onDismissBlockedWarning: () -> Unit,
         val onDragPanel: (dx: Float, dy: Float) -> Unit,
         val onResizePanel: (dw: Float, dh: Float) -> Unit
     )
@@ -144,8 +153,350 @@ object OverlayPanelBuilder {
         panelHeightPx: Int,
         callbacks: PanelCallbacks
     ): LinearLayout {
+        // When an app launch was intercepted to protect Minecraft from being replaced full-screen,
+        // show the crisp Arabic Freeform Guidance & Action Card directly over the game!
+        val blocked = runtime.pendingBlockedApp
+        if (blocked != null) {
+            return buildBlockedWarningCard(
+                context = context,
+                pkg = blocked.first,
+                label = blocked.second,
+                preset = config.defaultWindowPreset,
+                callbacks = callbacks
+            )
+        }
+
+        if (config.panelStyle == PanelStyle.SIDEBAR_DOCK) {
+            return buildSidebarDockView(
+                context = context,
+                config = config,
+                runtime = runtime,
+                appsRepo = appsRepo,
+                callbacks = callbacks
+            )
+        }
+
+        return buildFullControlPanelView(
+            context = context,
+            config = config,
+            runtime = runtime,
+            appsRepo = appsRepo,
+            panelWidthPx = panelWidthPx,
+            panelHeightPx = panelHeightPx,
+            callbacks = callbacks
+        )
+    }
+
+    /**
+     * Sleek vertical gold & obsidian edge dock matching the user's attached reference screenshot.
+     */
+    private fun buildSidebarDockView(
+        context: Context,
+        config: MFloatingConfig,
+        runtime: RuntimeState,
+        appsRepo: InstalledAppsRepository,
+        callbacks: PanelCallbacks
+    ): LinearLayout {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            background = GradientDrawable().apply {
+                setColor(0xEB0B0E11.toInt())
+                setStroke(dp(context, 2), 0xFFD4AF37.toInt())
+                cornerRadius = dp(context, 22).toFloat()
+            }
+            elevation = dp(context, 12).toFloat()
+            setPadding(dp(context, 6), dp(context, 8), dp(context, 6), dp(context, 8))
+        }
+
+        // Golden Crown Header (draggable!)
+        val crown = TextView(context).apply {
+            text = "♛"
+            gravity = Gravity.CENTER
+            setTextColor(0xFFF2D479.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            setPadding(dp(context, 4), dp(context, 2), dp(context, 4), dp(context, 4))
+            contentDescription = "اسحب الشريط الجانبي"
+        }
+        var lastX = 0f
+        var lastY = 0f
+        crown.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - lastX
+                    val dy = event.rawY - lastY
+                    lastX = event.rawX
+                    lastY = event.rawY
+                    callbacks.onDragPanel(dx, dy)
+                    true
+                }
+                else -> false
+            }
+        }
+        root.addView(crown)
+
+        // Status dot / compact recording timer badge
+        val statusBadge = TextView(context).apply {
+            tag = TAG_STATUS_BADGE
+            text = if (runtime.isRecording) {
+                ScreenRecordService.formatDuration(runtime.recordingDurationSeconds)
+            } else {
+                "●"
+            }
+            gravity = Gravity.CENTER
+            setTextColor(if (runtime.isRecording) 0xFFEF4444.toInt() else 0xFF10B981.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
+            setPadding(0, 0, 0, dp(context, 4))
+        }
+        root.addView(statusBadge)
+
+        // Vertical scrollable stack of ORIGINAL app icons (List 2: Panel Apps)
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                0,
+                1f
+            )
+        }
+        val iconStack = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        if (config.panelApps.isEmpty()) {
+            val hint = TextView(context).apply {
+                text = "+"
+                gravity = Gravity.CENTER
+                setTextColor(0xFFD4AF37.toInt())
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+                background = GradientDrawable().apply {
+                    setColor(0xFF171E26.toInt())
+                    setStroke(dp(context, 1), 0x66D4AF37)
+                    cornerRadius = dp(context, 12).toFloat()
+                }
+                setOnClickListener { callbacks.onReturnToMain() }
+            }
+            iconStack.addView(hint, LinearLayout.LayoutParams(dp(context, 42), dp(context, 42)))
+        } else {
+            config.panelApps.forEach { pkg ->
+                val info = appsRepo.getAppInfoQuick(pkg) ?: return@forEach
+                val btnFrame = FrameLayout(context).apply {
+                    background = GradientDrawable().apply {
+                        setColor(0x44171E26)
+                        setStroke(dp(context, 1), 0x44D4AF37)
+                        cornerRadius = dp(context, 12).toFloat()
+                    }
+                    setPadding(dp(context, 4), dp(context, 4), dp(context, 4), dp(context, 4))
+                    contentDescription = info.label
+                    setOnClickListener {
+                        callbacks.onLaunchApp(
+                            info.packageName,
+                            info.label,
+                            config.defaultWindowPreset,
+                            LaunchMode.FREEFORM_FLOATING,
+                            false
+                        )
+                    }
+                }
+                val iconView = ImageView(context).apply {
+                    setImageDrawable(info.icon)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                }
+                btnFrame.addView(
+                    iconView,
+                    FrameLayout.LayoutParams(dp(context, 36), dp(context, 36), Gravity.CENTER)
+                )
+                iconStack.addView(
+                    btnFrame,
+                    LinearLayout.LayoutParams(dp(context, 44), dp(context, 44)).apply {
+                        bottomMargin = dp(context, 6)
+                    }
+                )
+            }
+        }
+        scroll.addView(iconStack)
+        root.addView(scroll)
+
+        // Gold divider
+        root.addView(
+            View(context).apply { setBackgroundColor(0x66D4AF37) },
+            LinearLayout.LayoutParams(dp(context, 36), dp(context, 1)).apply {
+                topMargin = dp(context, 6)
+                bottomMargin = dp(context, 6)
+            }
+        )
+
+        // Quick action icons matching the screenshot sidebar controls
+        val recIcon = makeDockAction(
+            context,
+            if (runtime.isRecording) "■" else "●",
+            if (runtime.isRecording) 0xFFEF4444.toInt() else 0xFF10B981.toInt(),
+            if (runtime.isRecording) "إيقاف التسجيل" else "تسجيل الشاشة"
+        ) { callbacks.onToggleRecording() }
+        root.addView(recIcon)
+
+        val lockIcon = makeDockAction(
+            context,
+            "⚿",
+            0xFFF2D479.toInt(),
+            "قفل الشاشة"
+        ) { callbacks.onLockScreen() }
+        root.addView(lockIcon)
+
+        val homeIcon = makeDockAction(
+            context,
+            "⊞",
+            0xFFF4F1EA.toInt(),
+            "فتح التطبيق الرئيسي"
+        ) { callbacks.onReturnToMain() }
+        root.addView(homeIcon)
+
+        val minIcon = makeDockAction(
+            context,
+            "—",
+            0xFF94A3B8.toInt(),
+            "تصغير الشريط"
+        ) { callbacks.onMinimizePanel() }
+        root.addView(minIcon)
+
+        return root
+    }
+
+    private fun makeDockAction(
+        context: Context,
+        glyph: String,
+        fg: Int,
+        desc: String,
+        onClick: () -> Unit
+    ): TextView = TextView(context).apply {
+        text = glyph
+        gravity = Gravity.CENTER
+        setTextColor(fg)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        typeface = Typeface.DEFAULT_BOLD
+        contentDescription = desc
+        background = GradientDrawable().apply {
+            setColor(0xFF171E26.toInt())
+            cornerRadius = dp(context, 10).toFloat()
+        }
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(dp(context, 40), dp(context, 34)).apply {
+            bottomMargin = dp(context, 4)
+        }
+    }
+
+    /**
+     * Shown cleanly over Minecraft when Freeform isn't enabled on HyperOS 3 / Android 16,
+     * instead of silently replacing the game with full-screen TikTok / Chrome!
+     */
+    private fun buildBlockedWarningCard(
+        context: Context,
+        pkg: String,
+        label: String,
+        preset: WindowSizePreset,
+        callbacks: PanelCallbacks
+    ): LinearLayout {
+        val root = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = GradientDrawable().apply {
+                setColor(0xF50B0E11.toInt())
+                setStroke(dp(context, 2), 0xFFF59E0B.toInt())
+                cornerRadius = dp(context, 18).toFloat()
+            }
+            elevation = dp(context, 14).toFloat()
+            setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
+        }
+
+        val header = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(context).apply {
+            text = "تعذر فتح «$label» كنافذة عائمة تلقائيًا"
+            setTextColor(0xFFF2D479.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.DEFAULT_BOLD
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        header.addView(title)
+        header.addView(makeHeaderActionButton(context, "×", 0xFF1A222C.toInt(), 0xFFEF4444.toInt()) {
+            callbacks.onDismissBlockedWarning()
+        })
+        root.addView(header)
+
+        val message = TextView(context).apply {
+            text = "نظام HyperOS 3 / Android 16 يمنع تطبيقات الطرف الثالث من فرض النوافذ الحرة فوق الألعاب دون تفعيل ميزة النوافذ الحرة في النظام.\n" +
+                "أوقفنا الفتح بملء الشاشة لحماية استمرار Minecraft. اختر الإجراء المناسب:"
+            setTextColor(0xFFF4F1EA.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            setPadding(0, dp(context, 6), 0, dp(context, 10))
+        }
+        root.addView(message)
+
+        root.addView(makeWarningActionButton(context, "1. فتح خيارات المطور (تمكين النوافذ الحرة)", 0xFFD4AF37.toInt(), 0xFF090C0F.toInt()) {
+            callbacks.onDismissBlockedWarning()
+            callbacks.onOpenDeveloperOptions()
+        })
+        root.addView(makeWarningActionButton(context, "2. إعدادات نوافذ HyperOS العائمة / Game Turbo", 0xFF10B981.toInt(), 0xFF090C0F.toInt()) {
+            callbacks.onDismissBlockedWarning()
+            callbacks.onOpenHyperOsFloatingSettings()
+        })
+        root.addView(makeWarningActionButton(context, "3. تجربة تقسيم الشاشة بجانب اللعبة", 0xFF1E2732.toInt(), 0xFF34D399.toInt()) {
+            callbacks.onDismissBlockedWarning()
+            callbacks.onLaunchApp(pkg, label, preset, LaunchMode.SPLIT_ADJACENT, true)
+        })
+        root.addView(makeWarningActionButton(context, "4. فتح «$label» بملء الشاشة على أي حال", 0xFF171E26.toInt(), 0xFFF4F1EA.toInt()) {
+            callbacks.onDismissBlockedWarning()
+            callbacks.onLaunchApp(pkg, label, preset, LaunchMode.STANDARD_FULLSCREEN, true)
+        })
+
+        return root
+    }
+
+    private fun makeWarningActionButton(
+        context: Context,
+        text: String,
+        bgColor: Int,
+        textColor: Int,
+        onClick: () -> Unit
+    ): TextView = TextView(context).apply {
+        this.text = text
+        gravity = Gravity.CENTER
+        setTextColor(textColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+        typeface = Typeface.DEFAULT_BOLD
+        background = GradientDrawable().apply {
+            setColor(bgColor)
+            cornerRadius = dp(context, 10).toFloat()
+        }
+        setPadding(dp(context, 10), dp(context, 9), dp(context, 10), dp(context, 9))
+        setOnClickListener { onClick() }
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            bottomMargin = dp(context, 6)
+        }
+    }
+
+    private fun buildFullControlPanelView(
+        context: Context,
+        config: MFloatingConfig,
+        runtime: RuntimeState,
+        appsRepo: InstalledAppsRepository,
+        panelWidthPx: Int,
+        panelHeightPx: Int,
+        callbacks: PanelCallbacks
+    ): LinearLayout {
         val (bgColor, strokeColor, accentColor, chipBg) = when (config.panelStyle) {
-            PanelStyle.OBSIDIAN_GOLD -> listOf(
+            PanelStyle.OBSIDIAN_GOLD, PanelStyle.SIDEBAR_DOCK -> listOf(
                 0xF20D1116.toInt(),
                 0xFFD4AF37.toInt(),
                 0xFFF2D479.toInt(),
@@ -178,7 +529,6 @@ object OverlayPanelBuilder {
             layoutParams = LinearLayout.LayoutParams(panelWidthPx, panelHeightPx)
         }
 
-        // Draggable Header
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -186,7 +536,7 @@ object OverlayPanelBuilder {
         }
 
         val title = TextView(context).apply {
-            text = "M FLOATING"
+            text = "♛ M FLOATING"
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
             typeface = Typeface.DEFAULT_BOLD
@@ -207,10 +557,9 @@ object OverlayPanelBuilder {
         }
         header.addView(statusBadge)
 
-        val minBtn = makeHeaderActionButton(context, "—", chipBg, accentColor) {
+        header.addView(makeHeaderActionButton(context, "—", chipBg, accentColor) {
             callbacks.onMinimizePanel()
-        }
-        header.addView(minBtn)
+        })
 
         var lastRawX = 0f
         var lastRawY = 0f
@@ -234,13 +583,13 @@ object OverlayPanelBuilder {
         }
         root.addView(header)
 
-        // Size presets row (quarter / half / 3/4 / full / manual)
         val presetsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(0, 0, 0, dp(context, 6))
         }
         val compactPresets = listOf(
+            WindowSizePreset.FLOATING_CARD to "عائمة",
             WindowSizePreset.QUARTER to "ربع",
             WindowSizePreset.HALF to "نصف",
             WindowSizePreset.THREE_QUARTERS to "¾",
@@ -252,26 +601,25 @@ object OverlayPanelBuilder {
             val chip = TextView(context).apply {
                 text = shortLabel
                 gravity = Gravity.CENTER
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(if (selected) 0xFF090C0F.toInt() else 0xFFF4F1EA.toInt())
                 background = GradientDrawable().apply {
                     setColor(if (selected) accentColor else chipBg)
                     cornerRadius = dp(context, 8).toFloat()
                 }
-                setPadding(dp(context, 6), dp(context, 5), dp(context, 6), dp(context, 5))
+                setPadding(dp(context, 4), dp(context, 5), dp(context, 4), dp(context, 5))
                 setOnClickListener { callbacks.onSelectPreset(preset) }
             }
             presetsRow.addView(
                 chip,
                 LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginEnd = dp(context, 3)
+                    marginEnd = dp(context, 2)
                 }
             )
         }
         root.addView(presetsRow)
 
-        // Scrollable body: Panel Apps + Active Tracked Sessions
         val scroll = ScrollView(context).apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -280,9 +628,7 @@ object OverlayPanelBuilder {
             )
             isVerticalScrollBarEnabled = false
         }
-        val body = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
         if (config.panelApps.isEmpty()) {
             val empty = TextView(context).apply {
@@ -313,7 +659,13 @@ object OverlayPanelBuilder {
                         cornerRadius = dp(context, 10).toFloat()
                     }
                     setOnClickListener {
-                        callbacks.onLaunchApp(info.packageName, info.label, config.defaultWindowPreset)
+                        callbacks.onLaunchApp(
+                            info.packageName,
+                            info.label,
+                            config.defaultWindowPreset,
+                            LaunchMode.FREEFORM_FLOATING,
+                            false
+                        )
                     }
                 }
                 val iconView = ImageView(context).apply {
@@ -343,7 +695,6 @@ object OverlayPanelBuilder {
             body.addView(grid)
         }
 
-        // Active / minimized sessions bar
         if (runtime.activeSessions.isNotEmpty()) {
             val sessionsHeader = TextView(context).apply {
                 text = "النوافذ الأخيرة (${runtime.activeSessions.size})"
@@ -352,74 +703,53 @@ object OverlayPanelBuilder {
                 setPadding(dp(context, 2), dp(context, 8), dp(context, 2), dp(context, 4))
             }
             body.addView(sessionsHeader)
-
             runtime.activeSessions.take(4).forEach { session ->
-                body.addView(
-                    buildSessionRow(context, session, chipBg, accentColor, callbacks)
-                )
+                body.addView(buildSessionRow(context, session, chipBg, accentColor, callbacks))
             }
         }
 
         scroll.addView(body)
         root.addView(scroll)
 
-        // Divider
         root.addView(
-            View(context).apply {
-                setBackgroundColor(0x33D4AF37)
-            },
+            View(context).apply { setBackgroundColor(0x33D4AF37) },
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(context, 1)).apply {
                 topMargin = dp(context, 6)
                 bottomMargin = dp(context, 6)
             }
         )
 
-        // Quick Tools Row
         val toolsRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-
         val recLabel = if (runtime.isRecording) "إيقاف" else "تسجيل"
         val recColor = if (runtime.isRecording) 0xFFEF4444.toInt() else 0xFF10B981.toInt()
-        toolsRow.addView(
-            makeToolChip(context, recLabel, chipBg, recColor) { callbacks.onToggleRecording() }
-        )
-        toolsRow.addView(
-            makeToolChip(context, "قفل", chipBg, accentColor) { callbacks.onLockScreen() }
-        )
-        toolsRow.addView(
-            makeToolChip(context, "تصغير", chipBg, 0xFFF4F1EA.toInt()) {
-                callbacks.onMinimizeAllSessions()
-                callbacks.onMinimizePanel()
-            }
-        )
-        toolsRow.addView(
-            makeToolChip(context, "إغلاق", chipBg, 0xFF94A3B8.toInt()) {
-                callbacks.onCloseAllSessions()
-                callbacks.onMinimizePanel()
-            }
-        )
-        toolsRow.addView(
-            makeToolChip(context, "الرئيسية", chipBg, accentColor) { callbacks.onReturnToMain() }
-        )
+        toolsRow.addView(makeToolChip(context, recLabel, chipBg, recColor) { callbacks.onToggleRecording() })
+        toolsRow.addView(makeToolChip(context, "قفل", chipBg, accentColor) { callbacks.onLockScreen() })
+        toolsRow.addView(makeToolChip(context, "تصغير", chipBg, 0xFFF4F1EA.toInt()) {
+            callbacks.onMinimizeAllSessions()
+            callbacks.onMinimizePanel()
+        })
+        toolsRow.addView(makeToolChip(context, "إغلاق", chipBg, 0xFF94A3B8.toInt()) {
+            callbacks.onCloseAllSessions()
+            callbacks.onMinimizePanel()
+        })
+        toolsRow.addView(makeToolChip(context, "الرئيسية", chipBg, accentColor) { callbacks.onReturnToMain() })
         root.addView(toolsRow)
 
-        // Bottom resize handle (explicit LTR so handle is bottom-right matching +dx/+dy)
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(context, 4), dp(context, 4), dp(context, 2), 0)
         }
-        val hintText = TextView(context).apply {
+        footer.addView(TextView(context).apply {
             text = "تغيير الحجم اليدوي"
             setTextColor(0xFF94A3B8.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 9f)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        footer.addView(hintText)
-
+        })
         val resizeHandle = TextView(context).apply {
             text = "◢"
             gravity = Gravity.CENTER
@@ -476,7 +806,7 @@ object OverlayPanelBuilder {
                 bottomMargin = dp(context, 3)
             }
         }
-        val info = TextView(context).apply {
+        row.addView(TextView(context).apply {
             text = "${session.label} • ${session.preset.labelAr}" + if (session.isMinimized) " (مصغّرة)" else ""
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
@@ -484,29 +814,29 @@ object OverlayPanelBuilder {
             ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             setOnClickListener {
-                callbacks.onLaunchApp(session.packageName, session.label, session.preset)
+                callbacks.onLaunchApp(
+                    session.packageName,
+                    session.label,
+                    session.preset,
+                    LaunchMode.FREEFORM_FLOATING,
+                    false
+                )
             }
-        }
-        row.addView(info)
-
-        val minToggle = TextView(context).apply {
+        })
+        row.addView(TextView(context).apply {
             text = if (session.isMinimized) "فتح" else "−"
             setTextColor(accentColor)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
             setPadding(dp(context, 6), dp(context, 2), dp(context, 6), dp(context, 2))
             setOnClickListener { callbacks.onToggleMinimizeSession(session.packageName) }
-        }
-        row.addView(minToggle)
-
-        val closeBtn = TextView(context).apply {
+        })
+        row.addView(TextView(context).apply {
             text = "×"
             setTextColor(0xFFEF4444.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             setPadding(dp(context, 6), dp(context, 2), dp(context, 4), dp(context, 2))
             setOnClickListener { callbacks.onRemoveSession(session.packageName) }
-        }
-        row.addView(closeBtn)
-
+        })
         return row
     }
 
