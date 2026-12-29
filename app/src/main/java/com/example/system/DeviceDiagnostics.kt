@@ -37,6 +37,7 @@ data class DeviceReport(
     val hasPipFeature: Boolean,
     val freeformDevOptionEnabled: Boolean,
     val forceResizableDevOptionEnabled: Boolean,
+    val shizukuStatus: ShizukuStatus,
     val capabilities: List<CapabilityItem>,
     val targetApps: List<TargetAppDiagnostic>
 )
@@ -71,6 +72,8 @@ object DeviceDiagnostics {
             Settings.Global.getInt(context.contentResolver, "force_resizable_activities", 0) == 1
         }.getOrDefault(false)
 
+        val shizukuStatus = ShizukuFreeformEngine.refreshStatus(context)
+
         val capabilities = listOf(
             CapabilityItem(
                 id = "overlay_bubble",
@@ -82,16 +85,23 @@ object DeviceDiagnostics {
                 id = "native_launch",
                 titleAr = "تشغيل التطبيقات الأصلية (دون WebView)",
                 level = CapabilityLevel.SUPPORTED,
-                detailAr = "يتم تشغيل التطبيقات المثبتة فعليًا عبر Intent النظام الرسمي مع تمرير أبعاد setLaunchBounds() عند تفعيل النوافذ الحرة."
+                detailAr = "يتم تشغيل التطبيقات المثبتة فعليًا عبر Shizuku (am start --windowingMode 5) عند تفعيله، أو Intent النظام الرسمي."
             ),
             CapabilityItem(
                 id = "third_party_freeform",
-                titleAr = "تحويل تطبيقات الطرف الثالث إلى نوافذ حرة قابلة للسحب",
-                level = if (hasFreeform || freeformDev) CapabilityLevel.CONDITIONAL else CapabilityLevel.RESTRICTED,
-                detailAr = if (hasFreeform || freeformDev) {
-                    "ميزة النوافذ الحرة ظاهرة في النظام؛ لكن HyperOS 3 قد يفرض شاشة كاملة أو يتحكم بالنافذة عبر نظامه الداخلي بدلاً من تطبيق طرف ثالث."
-                } else {
-                    "صلاحية SYSTEM_ALERT_WINDOW وحدها لا تسمح بتضمين أو تحريك تطبيقات خارجية مثل TikTok أو Chrome داخل نافذة عائمة. يمكن تفعيل 'تمكين النوافذ الحرة' من خيارات المطور أو استخدام نوافذ HyperOS العائمة الرسمية."
+                titleAr = "فتح تيك توك و ChatGPT كنافذة صغيرة فوق ماين كرافت",
+                level = when {
+                    shizukuStatus == ShizukuStatus.READY -> CapabilityLevel.SUPPORTED
+                    hasFreeform || freeformDev -> CapabilityLevel.CONDITIONAL
+                    else -> CapabilityLevel.RESTRICTED
+                },
+                detailAr = when {
+                    shizukuStatus == ShizukuStatus.READY ->
+                        "محرك Shizuku جاهز ✓ سيتم فتح التطبيقات الأصلية مباشرة كنافذة حرة صغيرة فوق Minecraft دون خروج أو إعادة تسجيل دخول."
+                    hasFreeform || freeformDev ->
+                        "النوافذ الحرة مفعّلة بالنظام، لكن على HyperOS 3 قد يفتح التطبيق كاملًا بدون Shizuku. يُنصح بتفعيل Shizuku لضمان الفتح كنافذة صغيرة."
+                    else ->
+                        "Redmi 13 (HyperOS 3) يمنع التطبيقات العادية من فتح نافذة حرة وحدها. الحل الأفضل والأسرع بدون كمبيوتر أو روت هو Shizuku (بخطوة واحدة من تبويب الصلاحيات)."
                 }
             ),
             CapabilityItem(
@@ -123,6 +133,7 @@ object DeviceDiagnostics {
         val candidates = listOf(
             "Minecraft" to listOf("com.mojang.minecraftpe", "com.mojang.minecrafttrialpe"),
             "TikTok" to listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
+            "ChatGPT" to listOf("com.openai.chatgpt"),
             "Google Chrome" to listOf("com.android.chrome")
         )
 
@@ -164,6 +175,7 @@ object DeviceDiagnostics {
             hasPipFeature = hasPip,
             freeformDevOptionEnabled = freeformDev,
             forceResizableDevOptionEnabled = forceResizable,
+            shizukuStatus = shizukuStatus,
             capabilities = capabilities,
             targetApps = targetApps
         )

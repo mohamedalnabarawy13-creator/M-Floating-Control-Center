@@ -59,6 +59,7 @@ import com.example.data.RuntimeState
 import com.example.recording.ScreenRecordService
 import com.example.system.DeviceReport
 import com.example.system.PermissionStatus
+import com.example.system.ShizukuStatus
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.LuxuryGoldCard
@@ -85,9 +86,11 @@ fun HomeScreen(
     runtime: RuntimeState,
     permissions: PermissionStatus,
     deviceReport: DeviceReport,
+    shizukuStatus: ShizukuStatus,
     installedApps: List<InstalledAppInfo>,
     onToggleService: () -> Unit,
     onOpenPanel: () -> Unit,
+    onShizukuAction: () -> Unit,
     onToggleRecording: () -> Unit,
     onLockScreen: () -> Unit,
     onOpenList: (AppListType) -> Unit,
@@ -141,9 +144,9 @@ fun HomeScreen(
                         containerColor = GoldContainer
                     )
                     StatusPill(
-                        text = deviceReport.model,
-                        accentColor = EmeraldBright,
-                        containerColor = EmeraldContainer
+                        text = if (shizukuStatus == ShizukuStatus.READY) "النوافذ الحرة: جاهزة ✓" else "Shizuku: ${shizukuStatus.labelAr}",
+                        accentColor = if (shizukuStatus == ShizukuStatus.READY) EmeraldBright else WarningAmber,
+                        containerColor = if (shizukuStatus == ShizukuStatus.READY) EmeraldContainer else WarningAmberContainer
                     )
                 }
 
@@ -240,6 +243,62 @@ fun HomeScreen(
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text("إعداد", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Shizuku readiness banner (the key fix for opening TikTok/ChatGPT over Minecraft on Redmi 13!)
+        if (shizukuStatus != ShizukuStatus.READY) {
+            item {
+                LuxuryCard(
+                    borderColor = ChampagneGold.copy(alpha = 0.55f),
+                    containerColor = GoldContainer
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Layers,
+                            contentDescription = null,
+                            tint = BrightGold,
+                            modifier = Modifier.size(28.dp)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "عشان تيك توك و ChatGPT يفتحوا فوق ماين كرافت",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = WarmIvory
+                            )
+                            Text(
+                                text = when (shizukuStatus) {
+                                    ShizukuStatus.PERMISSION_REQUIRED -> "اضغط موافقة على إذن Shizuku ليشتغل الوضع العائم فورًا."
+                                    ShizukuStatus.NOT_RUNNING -> "افتح تطبيق Shizuku وشغّله عبر التصحيح اللاسلكي (بدون كمبيوتر)."
+                                    else -> "ثبّت Shizuku عشان ما تخرجش من ماين كرافت عند فتح أي تطبيق."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = WarmIvory.copy(alpha = 0.85f)
+                            )
+                        }
+                        Button(
+                            onClick = onShizukuAction,
+                            modifier = Modifier.testTag("home_shizuku_banner_button"),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ChampagneGold,
+                                contentColor = ObsidianBlack
+                            ),
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = when (shizukuStatus) {
+                                    ShizukuStatus.PERMISSION_REQUIRED -> "إذن"
+                                    ShizukuStatus.NOT_RUNNING -> "تشغيل"
+                                    else -> "تثبيت"
+                                },
+                                style = MaterialTheme.typography.labelMedium
+                            )
                         }
                     }
                 }

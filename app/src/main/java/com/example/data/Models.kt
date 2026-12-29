@@ -96,7 +96,9 @@ data class FloatingWindowSession(
     val yPercent: Int,
     val isMinimized: Boolean = false,
     val launchTimestampMs: Long = System.currentTimeMillis(),
-    val lastResultNote: String = ""
+    val lastResultNote: String = "",
+    val taskId: Int? = null,
+    val launchedViaShizuku: Boolean = false
 )
 
 data class RuntimeState(

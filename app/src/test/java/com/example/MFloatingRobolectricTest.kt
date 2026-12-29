@@ -114,7 +114,8 @@ class MFloatingRobolectricTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val report = DeviceDiagnostics.inspect(context)
         assertTrue(report.capabilities.isNotEmpty())
-        assertEquals(3, report.targetApps.size)
+        assertEquals(4, report.targetApps.size)
+        assertTrue(report.targetApps.any { it.labelAr == "ChatGPT" })
     }
 
     @Test
@@ -209,5 +210,49 @@ class MFloatingRobolectricTest {
         assertEquals(PanelStyle.SIDEBAR_DOCK, reloaded.panelStyle)
         assertTrue(reloaded.preventAccidentalFullscreen)
         assertEquals(WindowSizePreset.FLOATING_CARD, reloaded.defaultWindowPreset)
+    }
+
+    @Test
+    fun `shizuku command builder creates freeform am start and rejects injection`() {
+        val valid = com.example.system.ShizukuFreeformEngine.buildAmStartFreeformCommand(
+            "com.zhiliaoapp.musically/com.ss.android.ugc.aweme.splash.SplashActivity"
+        )
+        assertEquals(
+            "am start --windowingMode 5 -f 0x18000000 -n com.zhiliaoapp.musically/com.ss.android.ugc.aweme.splash.SplashActivity",
+            valid
+        )
+        val injected = com.example.system.ShizukuFreeformEngine.buildAmStartFreeformCommand(
+            "com.evil/.Main; rm -rf /"
+        )
+        assertEquals(null, injected)
+        assertEquals(null, com.example.system.ShizukuFreeformEngine.buildAmStartFreeformCommand("invalid_no_slash"))
+    }
+
+    @Test
+    fun `shizuku resize command and taskId parser work cleanly`() {
+        val resize = com.example.system.ShizukuFreeformEngine.buildTaskResizeCommand(42, 1344, 118, 2256, 960)
+        assertEquals("am task resize 42 1344 118 2256 960", resize)
+        assertEquals(null, com.example.system.ShizukuFreeformEngine.buildTaskResizeCommand(-1, 0, 0, 100, 100))
+
+        val amStackOut = """
+            RootTask id=1 bounds=[0,0][2400,1080]
+              taskId=101: com.mojang.minecraftpe/com.mojang.minecraftpe.MainActivity bounds=[0,0][2400,1080]
+            RootTask id=7 bounds=[1344,118][2256,960]
+              taskId=205: com.zhiliaoapp.musically/com.ss.android.ugc.aweme.splash.SplashActivity bounds=[1344,118][2256,960]
+        """.trimIndent()
+        assertEquals(
+            205,
+            com.example.system.ShizukuFreeformEngine.parseTaskIdForPackage(amStackOut, "com.zhiliaoapp.musically")
+        )
+
+        val dumpsysOut = "  * Task{9af12 #309 type=standard A=10234:com.openai.chatgpt U=0 visible=true}"
+        assertEquals(
+            309,
+            com.example.system.ShizukuFreeformEngine.parseTaskIdForPackage(dumpsysOut, "com.openai.chatgpt")
+        )
+        assertEquals(
+            null,
+            com.example.system.ShizukuFreeformEngine.parseTaskIdForPackage(dumpsysOut, "com.not.present")
+        )
     }
 }

@@ -18,6 +18,8 @@ import com.example.system.FreeformLauncher
 import com.example.system.LaunchResult
 import com.example.system.PermissionHelper
 import com.example.system.PermissionStatus
+import com.example.system.ShizukuFreeformEngine
+import com.example.system.ShizukuStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,6 +58,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _deviceReport = MutableStateFlow(DeviceDiagnostics.inspect(application))
     val deviceReport: StateFlow<DeviceReport> = _deviceReport.asStateFlow()
 
+    val shizukuStatus: StateFlow<ShizukuStatus> = ShizukuFreeformEngine.status
+
     private val _selectedTab = MutableStateFlow(MainTab.HOME)
     val selectedTab: StateFlow<MainTab> = _selectedTab.asStateFlow()
 
@@ -79,6 +83,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshSystemStatus() {
+        ShizukuFreeformEngine.refreshStatus(app)
         _permissions.value = PermissionHelper.checkAll(app)
         _deviceReport.value = DeviceDiagnostics.inspect(app)
     }
@@ -191,28 +196,60 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun handleShizukuAction() {
+        val status = ShizukuFreeformEngine.refreshStatus(app)
+        when (status) {
+            ShizukuStatus.NOT_INSTALLED, ShizukuStatus.NOT_RUNNING -> {
+                ShizukuFreeformEngine.openShizukuOrDownload(app)
+            }
+            ShizukuStatus.PERMISSION_REQUIRED -> {
+                val ok = ShizukuFreeformEngine.requestPermission()
+                showFeedback(
+                    if (ok) "اضغط «سماح» في نافذة إذن Shizuku" else "تعذر طلب إذن Shizuku؛ تأكد أنه يعمل.",
+                    isError = !ok
+                )
+            }
+            ShizukuStatus.READY -> {
+                enableFreeformViaShizuku()
+            }
+        }
+    }
+
+    fun enableFreeformViaShizuku() {
+        viewModelScope.launch {
+            val (ok, msg) = ShizukuFreeformEngine.enableFreeformSystemFlags()
+            refreshSystemStatus()
+            showFeedback(msg, isError = !ok)
+        }
+    }
+
     fun launchNativeApp(
         packageName: String,
         label: String,
         presetOverride: WindowSizePreset? = null,
         launchMode: com.example.data.LaunchMode = com.example.data.LaunchMode.FREEFORM_FLOATING,
         forceAllowFullscreen: Boolean = false
-    ): LaunchResult {
-        val result = FreeformLauncher.launchNativeApp(
-            context = app,
-            packageName = packageName,
-            label = label,
-            config = config.value,
-            presetOverride = presetOverride,
-            launchMode = launchMode,
-            forceAllowFullscreen = forceAllowFullscreen
-        )
-        showFeedback(result.messageAr, isError = !result.launched)
-        return result
+    ) {
+        viewModelScope.launch {
+            val result = FreeformLauncher.launchNativeAppAsync(
+                context = app,
+                packageName = packageName,
+                label = label,
+                config = config.value,
+                presetOverride = presetOverride,
+                launchMode = launchMode,
+                forceAllowFullscreen = forceAllowFullscreen
+            )
+            showFeedback(result.messageAr, isError = !result.launched)
+        }
     }
 
     fun removeSession(packageName: String) {
+        val taskId = runtime.value.activeSessions.firstOrNull { it.packageName == packageName }?.taskId
         RuntimeStateHolder.removeSession(packageName)
+        if (taskId != null) {
+            viewModelScope.launch { ShizukuFreeformEngine.closeTask(taskId) }
+        }
     }
 
     fun minimizeAllSessions() {
@@ -221,7 +258,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearAllSessions() {
+        val taskIds = runtime.value.activeSessions.mapNotNull { it.taskId }
         RuntimeStateHolder.clearAllSessions()
+        if (taskIds.isNotEmpty()) {
+            viewModelScope.launch {
+                taskIds.forEach { ShizukuFreeformEngine.closeTask(it) }
+            }
+        }
         showFeedback("تم إغلاق قائمة النوافذ العائمة")
     }
 
@@ -232,9 +275,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _installedApps.value.firstOrNull { it.packageName == packageName }
 
     fun testTargetApp(packageName: String, label: String, preset: WindowSizePreset) {
-        val result = launchNativeApp(packageName, label, preset)
-        if (result.launched) {
-            _feedback.update { UiFeedback(result.messageAr, isError = false) }
-        }
+        launchNativeApp(packageName, label, preset)
     }
 }

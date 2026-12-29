@@ -42,6 +42,8 @@ import com.example.data.WindowSizePreset
 import com.example.recording.ScreenRecordService
 import com.example.system.FreeformLauncher
 import com.example.system.PermissionHelper
+import com.example.system.ShizukuFreeformEngine
+import com.example.system.ShizukuStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -441,28 +443,30 @@ class FloatingOverlayService : Service() {
             else -> panelWidthPx.coerceIn(dp(230), (sw * 0.96f).toInt())
         }
         val effectiveH = when {
-            isShowingBlocked -> (sh * 0.56f).toInt().coerceIn(dp(300), dp(440))
+            isShowingBlocked -> (sh * 0.68f).toInt().coerceIn(dp(330), dp(480))
             isSidebarMode -> (sh * 0.78f).toInt().coerceIn(dp(280), dp(520))
             else -> panelHeightPx.coerceIn(dp(230), (sh * 0.88f).toInt())
         }
 
         val callbacks = OverlayPanelBuilder.PanelCallbacks(
             onLaunchApp = { pkg, label, preset, mode, forceFullscreen ->
-                val result = FreeformLauncher.launchNativeApp(
-                    context = this,
-                    packageName = pkg,
-                    label = label,
-                    config = configRepo.config.value,
-                    presetOverride = preset,
-                    launchMode = mode,
-                    forceAllowFullscreen = forceFullscreen
-                )
-                if (result.blockedFullscreen) {
-                    // Stay inside overlay over Minecraft and show the actionable warning card!
-                    rebuildPanel(configRepo.config.value)
-                } else {
-                    Toast.makeText(this, result.messageAr, Toast.LENGTH_LONG).show()
-                    hidePanel()
+                scope.launch {
+                    val result = FreeformLauncher.launchNativeAppAsync(
+                        context = this@FloatingOverlayService,
+                        packageName = pkg,
+                        label = label,
+                        config = configRepo.config.value,
+                        presetOverride = preset,
+                        launchMode = mode,
+                        forceAllowFullscreen = forceFullscreen
+                    )
+                    if (result.blockedFullscreen) {
+                        // Stay inside overlay over Minecraft and show the actionable Shizuku/Freeform card!
+                        rebuildPanel(configRepo.config.value)
+                    } else {
+                        Toast.makeText(this@FloatingOverlayService, result.messageAr, Toast.LENGTH_LONG).show()
+                        hidePanel()
+                    }
                 }
             },
             onSelectPreset = { preset ->
@@ -495,13 +499,56 @@ class FloatingOverlayService : Service() {
                 hidePanel()
             },
             onMinimizeAllSessions = { RuntimeStateHolder.minimizeAllSessions() },
-            onCloseAllSessions = { RuntimeStateHolder.clearAllSessions() },
-            onRemoveSession = { pkg -> RuntimeStateHolder.removeSession(pkg) },
+            onCloseAllSessions = {
+                val sessions = RuntimeStateHolder.state.value.activeSessions
+                RuntimeStateHolder.clearAllSessions()
+                scope.launch {
+                    sessions.mapNotNull { it.taskId }.forEach { tid ->
+                        ShizukuFreeformEngine.closeTask(tid)
+                    }
+                }
+            },
+            onRemoveSession = { pkg ->
+                val taskId = RuntimeStateHolder.state.value.activeSessions
+                    .firstOrNull { it.packageName == pkg }?.taskId
+                RuntimeStateHolder.removeSession(pkg)
+                if (taskId != null) {
+                    scope.launch { ShizukuFreeformEngine.closeTask(taskId) }
+                }
+            },
             onToggleMinimizeSession = { pkg -> RuntimeStateHolder.toggleMinimizeSession(pkg) },
             onReturnToMain = {
                 RuntimeStateHolder.setPendingBlockedApp(null)
                 hidePanel()
                 FreeformLauncher.returnToMainApp(this)
+            },
+            onShizukuAction = {
+                val st = ShizukuFreeformEngine.refreshStatus(this)
+                when (st) {
+                    ShizukuStatus.READY -> {
+                        scope.launch {
+                            val (_, msg) = ShizukuFreeformEngine.enableFreeformSystemFlags()
+                            Toast.makeText(this@FloatingOverlayService, msg, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    ShizukuStatus.PERMISSION_REQUIRED -> {
+                        val requested = ShizukuFreeformEngine.requestPermission()
+                        if (!requested) {
+                            hidePanel()
+                            FreeformLauncher.returnToMainApp(this)
+                        } else {
+                            Toast.makeText(
+                                this,
+                                "وافق على طلب إذن Shizuku الظاهر الآن",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                    ShizukuStatus.NOT_RUNNING, ShizukuStatus.NOT_INSTALLED -> {
+                        hidePanel()
+                        ShizukuFreeformEngine.openShizukuOrDownload(this)
+                    }
+                }
             },
             onOpenDeveloperOptions = {
                 hidePanel()

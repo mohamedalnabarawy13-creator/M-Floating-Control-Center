@@ -100,6 +100,7 @@ private fun MFloatingRoot(viewModel: MainViewModel) {
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val deviceReport by viewModel.deviceReport.collectAsStateWithLifecycle()
+    val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val selectedListType by viewModel.selectedListType.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -274,9 +275,11 @@ private fun MFloatingRoot(viewModel: MainViewModel) {
                                     runtime = runtime,
                                     permissions = permissions,
                                     deviceReport = deviceReport,
+                                    shizukuStatus = shizukuStatus,
                                     installedApps = installedApps,
                                     onToggleService = viewModel::toggleOverlayService,
                                     onOpenPanel = viewModel::openFloatingPanel,
+                                    onShizukuAction = viewModel::handleShizukuAction,
                                     onToggleRecording = viewModel::toggleScreenRecording,
                                     onLockScreen = viewModel::lockScreen,
                                     onOpenList = { listType ->
@@ -318,6 +321,8 @@ private fun MFloatingRoot(viewModel: MainViewModel) {
                                 MainTab.SYSTEM -> PermissionsReportScreen(
                                     permissions = permissions,
                                     deviceReport = deviceReport,
+                                    shizukuStatus = shizukuStatus,
+                                    onShizukuAction = viewModel::handleShizukuAction,
                                     onRequestNotificationRuntime = {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

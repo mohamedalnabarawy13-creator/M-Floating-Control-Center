@@ -17,7 +17,9 @@ data class LaunchResult(
     val usedLaunchBounds: Boolean,
     val blockedFullscreen: Boolean,
     val bounds: Rect?,
-    val messageAr: String
+    val messageAr: String,
+    val usedShizuku: Boolean = false,
+    val taskId: Int? = null
 )
 
 object FreeformLauncher {
@@ -132,7 +134,81 @@ object FreeformLauncher {
     }
 
     fun canRequestFreeform(context: Context): Boolean =
-        DeviceDiagnostics.isFreeformLikelyAvailable(context)
+        ShizukuFreeformEngine.isReady() || DeviceDiagnostics.isFreeformLikelyAvailable(context)
+
+    /**
+     * Async launch pipeline (recommended for UI & Overlay Service):
+     * 1. If Shizuku is READY -> launches the REAL native app via `am start --windowingMode 5`
+     *    and resizes its task directly over Minecraft (zero PC, zero root, no relogin!).
+     * 2. Otherwise -> delegates to standard `launchNativeApp` with strict full-screen guard.
+     */
+    suspend fun launchNativeAppAsync(
+        context: Context,
+        packageName: String,
+        label: String,
+        config: MFloatingConfig,
+        presetOverride: WindowSizePreset? = null,
+        launchMode: LaunchMode = LaunchMode.FREEFORM_FLOATING,
+        forceAllowFullscreen: Boolean = false
+    ): LaunchResult {
+        if (launchMode == LaunchMode.FREEFORM_FLOATING && ShizukuFreeformEngine.refreshStatus(context) == ShizukuStatus.READY) {
+            val preset = presetOverride ?: config.defaultWindowPreset
+            val (screenW, screenH) = getDisplayBounds(context)
+            val pcts = presetPercentagesForOrientation(preset, screenW, screenH, config)
+            val rect = calculateBoundsPx(screenW, screenH, pcts[0], pcts[1], pcts[2], pcts[3])
+
+            val outcome = ShizukuFreeformEngine.launchInFreeform(context, packageName, label, rect)
+            if (outcome.success) {
+                RuntimeStateHolder.setPendingBlockedApp(null)
+                RuntimeStateHolder.addOrUpdateSession(
+                    FloatingWindowSession(
+                        packageName = packageName,
+                        label = label,
+                        preset = preset,
+                        widthPercent = pcts[0],
+                        heightPercent = pcts[1],
+                        xPercent = pcts[2],
+                        yPercent = pcts[3],
+                        isMinimized = false,
+                        lastResultNote = outcome.messageAr,
+                        taskId = outcome.taskId,
+                        launchedViaShizuku = true
+                    )
+                )
+                return LaunchResult(
+                    launched = true,
+                    usedLaunchBounds = outcome.resized,
+                    blockedFullscreen = false,
+                    bounds = rect,
+                    messageAr = outcome.messageAr,
+                    usedShizuku = true,
+                    taskId = outcome.taskId
+                )
+            }
+            // If Shizuku failed and we want to protect Minecraft, show the warning card instead of replacing Minecraft
+            if (config.preventAccidentalFullscreen && !forceAllowFullscreen) {
+                RuntimeStateHolder.setPendingBlockedApp(packageName to label)
+                RuntimeStateHolder.setLastLaunchFeedback(outcome.messageAr)
+                return LaunchResult(
+                    launched = false,
+                    usedLaunchBounds = false,
+                    blockedFullscreen = true,
+                    bounds = null,
+                    messageAr = outcome.messageAr,
+                    usedShizuku = true
+                )
+            }
+        }
+        return launchNativeApp(
+            context = context,
+            packageName = packageName,
+            label = label,
+            config = config,
+            presetOverride = presetOverride,
+            launchMode = launchMode,
+            forceAllowFullscreen = forceAllowFullscreen
+        )
+    }
 
     fun launchNativeApp(
         context: Context,
@@ -196,16 +272,22 @@ object FreeformLauncher {
                 appliedBounds = true
             }
         }
+        val optionsBundle = options.toBundle()?.also { bundle ->
+            if (launchMode == LaunchMode.FREEFORM_FLOATING) {
+                // WINDOWING_MODE_FREEFORM = 5 (standard AOSP ActivityOptions key)
+                bundle.putInt("android.activity.windowingMode", 5)
+            }
+        }
 
         return runCatching {
-            context.startActivity(launchIntent, options.toBundle())
+            context.startActivity(launchIntent, optionsBundle)
             val note = when {
                 launchMode == LaunchMode.SPLIT_ADJACENT ->
                     "تم إرسال طلب فتح $label بوضع تقسيم الشاشة بجانب التطبيق الحالي."
                 freeformAvailable && appliedBounds ->
-                    "تم تشغيل $label مع أبعاد ${preset.labelAr} الرسمية (${wPct}% × ${hPct}%). يعتمد تحجيمه الحر على استجابة HyperOS."
+                    "تم إرسال طلب فتح $label كنافذة حرة (${wPct}% × ${hPct}%). لو فتح كامل، فعّل Shizuku لتشغيل حقيقي فوق ماين كرافت."
                 else ->
-                    "تم فتح $label بالوضع القياسي بناءً على طلبك."
+                    "تم فتح $label بملء الشاشة بناءً على اختيارك."
             }
             RuntimeStateHolder.addOrUpdateSession(
                 FloatingWindowSession(
