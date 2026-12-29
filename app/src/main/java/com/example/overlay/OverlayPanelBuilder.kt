@@ -24,8 +24,7 @@ import com.example.data.PanelStyle
 import com.example.data.RuntimeState
 import com.example.data.WindowSizePreset
 import com.example.recording.ScreenRecordService
-import com.example.system.ShizukuFreeformEngine
-import com.example.system.ShizukuStatus
+import com.example.system.SplitScreenAccessibilityService
 
 object OverlayPanelBuilder {
 
@@ -139,7 +138,8 @@ object OverlayPanelBuilder {
         val onRemoveSession: (String) -> Unit,
         val onToggleMinimizeSession: (String) -> Unit,
         val onReturnToMain: () -> Unit,
-        val onShizukuAction: () -> Unit,
+        val onOpenSplitHelperSettings: () -> Unit,
+        val onOpenRecentsForFloating: () -> Unit,
         val onOpenDeveloperOptions: () -> Unit,
         val onOpenHyperOsFloatingSettings: () -> Unit,
         val onDismissBlockedWarning: () -> Unit,
@@ -302,7 +302,7 @@ object OverlayPanelBuilder {
                             info.packageName,
                             info.label,
                             config.defaultWindowPreset,
-                            LaunchMode.FREEFORM_FLOATING,
+                            config.preferredLaunchMode,
                             false
                         )
                     }
@@ -417,15 +417,15 @@ object OverlayPanelBuilder {
             setPadding(dp(context, 14), dp(context, 12), dp(context, 14), dp(context, 12))
         }
 
-        val shizukuStatus = ShizukuFreeformEngine.refreshStatus(context)
+        val splitReady = SplitScreenAccessibilityService.isConnected()
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
         val title = TextView(context).apply {
-            text = "حماية ماين كرافت: «$label» يحتاج تفعيل النوافذ الحرة"
+            text = "حماية ماين كرافت: «$label» لسه مش مضبوط لشاشة مقسومة"
             setTextColor(0xFFF2D479.toInt())
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
             typeface = Typeface.DEFAULT_BOLD
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
@@ -436,13 +436,10 @@ object OverlayPanelBuilder {
         root.addView(header)
 
         val message = TextView(context).apply {
-            text = when (shizukuStatus) {
-                ShizukuStatus.READY ->
-                    "Shizuku شغّال وجاهز، لكن النظام رفض فتح «$label» كنافذة حرة. جرّب تفعيل إعدادات النوافذ الحرة بالزر الذهبي ثم أعد المحاولة:"
-                ShizukuStatus.PERMISSION_REQUIRED ->
-                    "تم منع فتح «$label» كاملًا حتى لا تخرج من اللعبة. امنح إذن Shizuku ليفتح في نافذة صغيرة فوق Minecraft مباشرة!"
-                else ->
-                    "جهازك Redmi 13 (HyperOS 3) يمنع التطبيقات العادية من فتح «$label» كنافذة عائمة وحده. شغّل Shizuku (بدون كمبيوتر أو روت) ليفتح فوق Minecraft دون خروج أو إعادة تسجيل دخول:"
+            text = if (splitReady) {
+                "مساعد تقسيم الشاشة شغّال بدون نت، لكن HyperOS رفض التقسيم التلقائي دلوقتي. فعّل «فرض قابلية تغيير حجم الأنشطة» في خيارات المطور أو افتح التطبيقات الأخيرة:"
+            } else {
+                "بدون تنزيل أي تطبيق تاني وبدون واي فاي! فعّل «مساعد تقسيم الشاشة» المدمج جوه الموبايل مرة واحدة عشان نفتح «$label» وماين كرافت في شاشة واحدة:"
             }
             setTextColor(0xFFF4F1EA.toInt())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -450,23 +447,24 @@ object OverlayPanelBuilder {
         }
         root.addView(message)
 
-        val primaryLabel = when (shizukuStatus) {
-            ShizukuStatus.NOT_INSTALLED -> "1. تثبيت Shizuku (الحل الحقيقي بدون كمبيوتر)"
-            ShizukuStatus.NOT_RUNNING -> "1. فتح وتشغيل Shizuku فوق الألعاب"
-            ShizukuStatus.PERMISSION_REQUIRED -> "1. منح إذن Shizuku الآن (ثانية واحدة)"
-            ShizukuStatus.READY -> "1. تفعيل إعدادات Freeform عبر Shizuku"
+        if (!splitReady) {
+            root.addView(makeWarningActionButton(context, "1. تفعيل مساعد تقسيم الشاشة (بدون نت)", 0xFFD4AF37.toInt(), 0xFF090C0F.toInt()) {
+                callbacks.onDismissBlockedWarning()
+                callbacks.onOpenSplitHelperSettings()
+            })
+        } else {
+            root.addView(makeWarningActionButton(context, "1. فتح التطبيقات الأخيرة لاختيار نافذة عائمة", 0xFFD4AF37.toInt(), 0xFF090C0F.toInt()) {
+                callbacks.onDismissBlockedWarning()
+                callbacks.onOpenRecentsForFloating()
+            })
         }
-        root.addView(makeWarningActionButton(context, primaryLabel, 0xFFD4AF37.toInt(), 0xFF090C0F.toInt()) {
+        root.addView(makeWarningActionButton(context, "2. فتح خيارات المطور (فرض تغيير حجم الأنشطة)", 0xFF10B981.toInt(), 0xFF090C0F.toInt()) {
             callbacks.onDismissBlockedWarning()
-            callbacks.onShizukuAction()
+            callbacks.onOpenDeveloperOptions()
         })
-        root.addView(makeWarningActionButton(context, "2. فتح إعدادات نوافذ HyperOS / Game Turbo", 0xFF10B981.toInt(), 0xFF090C0F.toInt()) {
+        root.addView(makeWarningActionButton(context, "3. إعدادات نوافذ HyperOS / Game Turbo", 0xFF1E2732.toInt(), 0xFF34D399.toInt()) {
             callbacks.onDismissBlockedWarning()
             callbacks.onOpenHyperOsFloatingSettings()
-        })
-        root.addView(makeWarningActionButton(context, "3. تجربة تقسيم الشاشة بجانب اللعبة", 0xFF1E2732.toInt(), 0xFF34D399.toInt()) {
-            callbacks.onDismissBlockedWarning()
-            callbacks.onLaunchApp(pkg, label, preset, LaunchMode.SPLIT_ADJACENT, true)
         })
         root.addView(makeWarningActionButton(context, "4. فتح «$label» كاملًا (سيخرج من اللعبة)", 0xFF171E26.toInt(), 0xFFCBD5E1.toInt()) {
             callbacks.onDismissBlockedWarning()
@@ -679,7 +677,7 @@ object OverlayPanelBuilder {
                             info.packageName,
                             info.label,
                             config.defaultWindowPreset,
-                            LaunchMode.FREEFORM_FLOATING,
+                            config.preferredLaunchMode,
                             false
                         )
                     }
@@ -834,7 +832,7 @@ object OverlayPanelBuilder {
                     session.packageName,
                     session.label,
                     session.preset,
-                    LaunchMode.FREEFORM_FLOATING,
+                    LaunchMode.SPLIT_ADJACENT,
                     false
                 )
             }

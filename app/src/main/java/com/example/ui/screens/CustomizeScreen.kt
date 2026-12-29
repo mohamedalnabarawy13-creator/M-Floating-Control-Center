@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.data.BubblePosition
 import com.example.data.BubbleStyle
+import com.example.data.LaunchMode
 import com.example.data.MFloatingConfig
 import com.example.data.PanelStyle
 import com.example.data.WindowSizePreset
@@ -335,6 +336,50 @@ fun CustomizeScreen(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Launch Mode Selector (Standalone Offline Split-Screen vs Freeform)
+        item {
+            LuxuryCard {
+                Text(
+                    text = "طريقة فتح التطبيقات بجانب اللعبة",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = WarmIvory
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "تقسيم الشاشة المدمج يعمل بالبيانات والواي فاي وحتى بدون إنترنت ودون تنزيل أي تطبيق آخر.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(LaunchMode.SPLIT_ADJACENT, LaunchMode.FREEFORM_FLOATING).forEach { mode ->
+                        val selected = config.preferredLaunchMode == mode
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onUpdateConfig { it.copy(preferredLaunchMode = mode) } },
+                            label = {
+                                Text(
+                                    if (mode == LaunchMode.SPLIT_ADJACENT) {
+                                        "تقسيم الشاشة (مستحسن بدون نت)"
+                                    } else {
+                                        "نافذة حرة (Freeform من المطور)"
+                                    }
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = ChampagneGold,
+                                selectedLabelColor = ObsidianBlack
+                            ),
+                            modifier = Modifier.testTag("launch_mode_${mode.name.lowercase()}")
+                        )
                     }
                 }
             }

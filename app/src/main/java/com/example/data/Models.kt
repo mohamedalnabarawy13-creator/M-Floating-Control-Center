@@ -67,6 +67,7 @@ data class MFloatingConfig(
     val showOnlyOnTriggerApps: Boolean = true,
     val alwaysShowInPreview: Boolean = true,
     val preventAccidentalFullscreen: Boolean = true,
+    val preferredLaunchMode: LaunchMode = LaunchMode.SPLIT_ADJACENT,
     val defaultWindowPreset: WindowSizePreset = WindowSizePreset.FLOATING_CARD,
     val manualWidthPercent: Int = 44,
     val manualHeightPercent: Int = 72,
@@ -97,8 +98,7 @@ data class FloatingWindowSession(
     val isMinimized: Boolean = false,
     val launchTimestampMs: Long = System.currentTimeMillis(),
     val lastResultNote: String = "",
-    val taskId: Int? = null,
-    val launchedViaShizuku: Boolean = false
+    val usedSplitScreen: Boolean = false
 )
 
 data class RuntimeState(

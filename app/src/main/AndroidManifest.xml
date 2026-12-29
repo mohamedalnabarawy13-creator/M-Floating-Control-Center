@@ -23,13 +23,12 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
-    <!-- Package visibility fallback for launchable apps & Shizuku -->
+    <!-- Package visibility fallback for launchable apps -->
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
-        <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
     <!-- For legacy API 24-28 video saving to Movies/M_FLOATING -->
@@ -103,14 +102,19 @@
             </intent-filter>
         </receiver>
 
-        <!-- Shizuku provider for zero-root, on-device real Freeform floating windows over games -->
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <!-- Optional standalone offline Split-Screen helper (reads ZERO screen content) -->
+        <service
+            android:name=".system.SplitScreenAccessibilityService"
+            android:exported="false"
+            android:label="@string/split_service_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/split_accessibility_config" />
+        </service>
 
     </application>
 

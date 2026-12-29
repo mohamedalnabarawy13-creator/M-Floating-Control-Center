@@ -59,7 +59,6 @@ import com.example.data.RuntimeState
 import com.example.recording.ScreenRecordService
 import com.example.system.DeviceReport
 import com.example.system.PermissionStatus
-import com.example.system.ShizukuStatus
 import com.example.ui.components.AppIconImage
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.LuxuryGoldCard
@@ -86,11 +85,11 @@ fun HomeScreen(
     runtime: RuntimeState,
     permissions: PermissionStatus,
     deviceReport: DeviceReport,
-    shizukuStatus: ShizukuStatus,
+    splitHelperReady: Boolean,
     installedApps: List<InstalledAppInfo>,
     onToggleService: () -> Unit,
     onOpenPanel: () -> Unit,
-    onShizukuAction: () -> Unit,
+    onOpenSplitHelperSettings: () -> Unit,
     onToggleRecording: () -> Unit,
     onLockScreen: () -> Unit,
     onOpenList: (AppListType) -> Unit,
@@ -144,9 +143,9 @@ fun HomeScreen(
                         containerColor = GoldContainer
                     )
                     StatusPill(
-                        text = if (shizukuStatus == ShizukuStatus.READY) "النوافذ الحرة: جاهزة ✓" else "Shizuku: ${shizukuStatus.labelAr}",
-                        accentColor = if (shizukuStatus == ShizukuStatus.READY) EmeraldBright else WarningAmber,
-                        containerColor = if (shizukuStatus == ShizukuStatus.READY) EmeraldContainer else WarningAmberContainer
+                        text = if (splitHelperReady) "تطبيقان معًا: جاهز ✓" else "تقسيم تلقائي: يحتاج تفعيل",
+                        accentColor = if (splitHelperReady) EmeraldBright else WarningAmber,
+                        containerColor = if (splitHelperReady) EmeraldContainer else WarningAmberContainer
                     )
                 }
 
@@ -249,8 +248,8 @@ fun HomeScreen(
             }
         }
 
-        // Shizuku readiness banner (the key fix for opening TikTok/ChatGPT over Minecraft on Redmi 13!)
-        if (shizukuStatus != ShizukuStatus.READY) {
+        // Standalone Offline Split-Screen banner (ZERO Shizuku, ZERO Wi-Fi, works offline!)
+        if (!splitHelperReady) {
             item {
                 LuxuryCard(
                     borderColor = ChampagneGold.copy(alpha = 0.55f),
@@ -268,23 +267,19 @@ fun HomeScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "عشان تيك توك و ChatGPT يفتحوا فوق ماين كرافت",
+                                text = "تطبيقان في شاشة واحدة (بدون نت أو برامج خارجية)",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = WarmIvory
                             )
                             Text(
-                                text = when (shizukuStatus) {
-                                    ShizukuStatus.PERMISSION_REQUIRED -> "اضغط موافقة على إذن Shizuku ليشتغل الوضع العائم فورًا."
-                                    ShizukuStatus.NOT_RUNNING -> "افتح تطبيق Shizuku وشغّله عبر التصحيح اللاسلكي (بدون كمبيوتر)."
-                                    else -> "ثبّت Shizuku عشان ما تخرجش من ماين كرافت عند فتح أي تطبيق."
-                                },
+                                text = "فعّل «مساعد تقسيم الشاشة» المدمج مرة واحدة ليفتح تيك توك أو ChatGPT جنب ماين كرافت على البيانات أو الواي فاي أو بدون نت.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = WarmIvory.copy(alpha = 0.85f)
                             )
                         }
                         Button(
-                            onClick = onShizukuAction,
-                            modifier = Modifier.testTag("home_shizuku_banner_button"),
+                            onClick = onOpenSplitHelperSettings,
+                            modifier = Modifier.testTag("home_split_helper_banner_button"),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = ChampagneGold,
                                 contentColor = ObsidianBlack
@@ -292,11 +287,7 @@ fun HomeScreen(
                             shape = RoundedCornerShape(10.dp)
                         ) {
                             Text(
-                                text = when (shizukuStatus) {
-                                    ShizukuStatus.PERMISSION_REQUIRED -> "إذن"
-                                    ShizukuStatus.NOT_RUNNING -> "تشغيل"
-                                    else -> "تثبيت"
-                                },
+                                text = "تفعيل",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }

@@ -100,7 +100,8 @@ private fun MFloatingRoot(viewModel: MainViewModel) {
     val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
     val permissions by viewModel.permissions.collectAsStateWithLifecycle()
     val deviceReport by viewModel.deviceReport.collectAsStateWithLifecycle()
-    val shizukuStatus by viewModel.shizukuStatus.collectAsStateWithLifecycle()
+    val splitHelperConnected by viewModel.splitHelperConnected.collectAsStateWithLifecycle()
+    val splitHelperReady = splitHelperConnected || permissions.splitHelperEnabled
     val selectedTab by viewModel.selectedTab.collectAsStateWithLifecycle()
     val selectedListType by viewModel.selectedListType.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -275,11 +276,11 @@ private fun MFloatingRoot(viewModel: MainViewModel) {
                                     runtime = runtime,
                                     permissions = permissions,
                                     deviceReport = deviceReport,
-                                    shizukuStatus = shizukuStatus,
+                                    splitHelperReady = splitHelperReady,
                                     installedApps = installedApps,
                                     onToggleService = viewModel::toggleOverlayService,
                                     onOpenPanel = viewModel::openFloatingPanel,
-                                    onShizukuAction = viewModel::handleShizukuAction,
+                                    onOpenSplitHelperSettings = viewModel::openSplitHelperSettings,
                                     onToggleRecording = viewModel::toggleScreenRecording,
                                     onLockScreen = viewModel::lockScreen,
                                     onOpenList = { listType ->
@@ -321,8 +322,8 @@ private fun MFloatingRoot(viewModel: MainViewModel) {
                                 MainTab.SYSTEM -> PermissionsReportScreen(
                                     permissions = permissions,
                                     deviceReport = deviceReport,
-                                    shizukuStatus = shizukuStatus,
-                                    onShizukuAction = viewModel::handleShizukuAction,
+                                    splitHelperReady = splitHelperReady,
+                                    onOpenSplitHelperSettings = viewModel::openSplitHelperSettings,
                                     onRequestNotificationRuntime = {
                                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                                             notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)

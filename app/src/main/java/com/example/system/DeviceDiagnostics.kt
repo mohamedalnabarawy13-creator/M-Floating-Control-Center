@@ -37,7 +37,7 @@ data class DeviceReport(
     val hasPipFeature: Boolean,
     val freeformDevOptionEnabled: Boolean,
     val forceResizableDevOptionEnabled: Boolean,
-    val shizukuStatus: ShizukuStatus,
+    val splitHelperReady: Boolean,
     val capabilities: List<CapabilityItem>,
     val targetApps: List<TargetAppDiagnostic>
 )
@@ -72,7 +72,7 @@ object DeviceDiagnostics {
             Settings.Global.getInt(context.contentResolver, "force_resizable_activities", 0) == 1
         }.getOrDefault(false)
 
-        val shizukuStatus = ShizukuFreeformEngine.refreshStatus(context)
+        val splitHelperReady = SplitScreenAccessibilityService.canSplitNow(context)
 
         val capabilities = listOf(
             CapabilityItem(
@@ -85,23 +85,23 @@ object DeviceDiagnostics {
                 id = "native_launch",
                 titleAr = "تشغيل التطبيقات الأصلية (دون WebView)",
                 level = CapabilityLevel.SUPPORTED,
-                detailAr = "يتم تشغيل التطبيقات المثبتة فعليًا عبر Shizuku (am start --windowingMode 5) عند تفعيله، أو Intent النظام الرسمي."
+                detailAr = "يتم تشغيل التطبيقات المثبتة فعليًا دون أي متصفح داخلي أو نسخ مزيفة، ويعمل بدون إنترنت أو تطبيقات خارجية."
             ),
             CapabilityItem(
                 id = "third_party_freeform",
-                titleAr = "فتح تيك توك و ChatGPT كنافذة صغيرة فوق ماين كرافت",
+                titleAr = "تطبيقان في شاشة واحدة (ماين كرافت + تيك توك / ChatGPT)",
                 level = when {
-                    shizukuStatus == ShizukuStatus.READY -> CapabilityLevel.SUPPORTED
+                    splitHelperReady -> CapabilityLevel.SUPPORTED
                     hasFreeform || freeformDev -> CapabilityLevel.CONDITIONAL
-                    else -> CapabilityLevel.RESTRICTED
+                    else -> CapabilityLevel.CONDITIONAL
                 },
                 detailAr = when {
-                    shizukuStatus == ShizukuStatus.READY ->
-                        "محرك Shizuku جاهز ✓ سيتم فتح التطبيقات الأصلية مباشرة كنافذة حرة صغيرة فوق Minecraft دون خروج أو إعادة تسجيل دخول."
+                    splitHelperReady ->
+                        "مساعد تقسيم الشاشة المدمج مفعّل ✓ يعمل بالبيانات والواي فاي وحتى بدون إنترنت! اضغط أي تطبيق من الشريط العائم ليقسم الشاشة ويبقي ماين كرافت شغّالة."
                     hasFreeform || freeformDev ->
-                        "النوافذ الحرة مفعّلة بالنظام، لكن على HyperOS 3 قد يفتح التطبيق كاملًا بدون Shizuku. يُنصح بتفعيل Shizuku لضمان الفتح كنافذة صغيرة."
+                        "خيار النوافذ الحرة مفعّل في المطور. لتشغيل تطبيقين معًا بشكل مضمون بدون إنترنت، فعّل أيضًا «مساعد تقسيم الشاشة» من إعدادات إمكانية الوصول."
                     else ->
-                        "Redmi 13 (HyperOS 3) يمنع التطبيقات العادية من فتح نافذة حرة وحدها. الحل الأفضل والأسرع بدون كمبيوتر أو روت هو Shizuku (بخطوة واحدة من تبويب الصلاحيات)."
+                        "بدون Shizuku وبدون واي فاي! فعّل «مساعد تقسيم الشاشة» المدمج داخل الموبايل مرة واحدة ليفتح تطبيقين في شاشة واحدة مع بقاء ماين كرافت شغّالة."
                 }
             ),
             CapabilityItem(
@@ -175,7 +175,7 @@ object DeviceDiagnostics {
             hasPipFeature = hasPip,
             freeformDevOptionEnabled = freeformDev,
             forceResizableDevOptionEnabled = forceResizable,
-            shizukuStatus = shizukuStatus,
+            splitHelperReady = splitHelperReady,
             capabilities = capabilities,
             targetApps = targetApps
         )

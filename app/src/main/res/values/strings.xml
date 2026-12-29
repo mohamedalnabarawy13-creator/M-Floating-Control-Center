@@ -14,4 +14,6 @@
     <string name="device_admin_label">M FLOATING - قفل الشاشة</string>
     <string name="device_admin_description">يُستخدم هذا الإذن فقط لتنفيذ أمر قفل الشاشة الآمن عند ضغط المستخدم على اختصار القفل داخل لوحة M FLOATING.</string>
     <string name="fgs_special_use_desc">Displays a user-configured floating control bubble and quick launcher panel over selected apps and games.</string>
+    <string name="split_service_label">M FLOATING - مساعد تقسيم الشاشة</string>
+    <string name="split_service_description">يُستخدم فقط لتشغيل أمر تقسيم الشاشة الرسمي عند ضغطك على تطبيق داخل لوحة M FLOATING لفتح تطبيقين معًا بدون إنترنت أو تطبيقات خارجية. لا يقرأ أي محتوى من شاشتك.</string>
 </resources>

@@ -33,6 +33,12 @@ class ConfigRepository(context: Context) {
             )
         }.getOrDefault(WindowSizePreset.FLOATING_CARD)
 
+        val launchMode = runCatching {
+            LaunchMode.valueOf(
+                prefs.getString(KEY_PREFERRED_LAUNCH_MODE, LaunchMode.SPLIT_ADJACENT.name)!!
+            )
+        }.getOrDefault(LaunchMode.SPLIT_ADJACENT)
+
         return MFloatingConfig(
             triggerApps = triggerApps,
             panelApps = panelApps,
@@ -46,6 +52,7 @@ class ConfigRepository(context: Context) {
             showOnlyOnTriggerApps = prefs.getBoolean(KEY_ONLY_TRIGGER_APPS, true),
             alwaysShowInPreview = prefs.getBoolean(KEY_PREVIEW_IN_APP, true),
             preventAccidentalFullscreen = prefs.getBoolean(KEY_PREVENT_FULLSCREEN, true),
+            preferredLaunchMode = launchMode,
             defaultWindowPreset = preset,
             manualWidthPercent = prefs.getInt(KEY_MANUAL_W, 44).coerceIn(28, 96),
             manualHeightPercent = prefs.getInt(KEY_MANUAL_H, 72).coerceIn(25, 94),
@@ -180,6 +187,7 @@ class ConfigRepository(context: Context) {
             putBoolean(KEY_ONLY_TRIGGER_APPS, cfg.showOnlyOnTriggerApps)
             putBoolean(KEY_PREVIEW_IN_APP, cfg.alwaysShowInPreview)
             putBoolean(KEY_PREVENT_FULLSCREEN, cfg.preventAccidentalFullscreen)
+            putString(KEY_PREFERRED_LAUNCH_MODE, cfg.preferredLaunchMode.name)
             putString(KEY_WINDOW_PRESET, cfg.defaultWindowPreset.name)
             putInt(KEY_MANUAL_W, cfg.manualWidthPercent)
             putInt(KEY_MANUAL_H, cfg.manualHeightPercent)
@@ -204,6 +212,7 @@ class ConfigRepository(context: Context) {
         private const val KEY_ONLY_TRIGGER_APPS = "only_trigger_apps"
         private const val KEY_PREVIEW_IN_APP = "preview_in_app"
         private const val KEY_PREVENT_FULLSCREEN = "prevent_accidental_fullscreen"
+        private const val KEY_PREFERRED_LAUNCH_MODE = "preferred_launch_mode"
         private const val KEY_WINDOW_PRESET = "window_preset"
         private const val KEY_MANUAL_W = "manual_w"
         private const val KEY_MANUAL_H = "manual_h"

@@ -19,7 +19,8 @@ data class PermissionStatus(
     val notificationsGranted: Boolean,
     val usageStatsGranted: Boolean,
     val deviceAdminActive: Boolean,
-    val batteryOptimizationIgnored: Boolean
+    val batteryOptimizationIgnored: Boolean,
+    val splitHelperEnabled: Boolean
 ) {
     val coreReady: Boolean get() = overlayGranted
 }
@@ -31,7 +32,8 @@ object PermissionHelper {
         notificationsGranted = hasNotificationPermission(context),
         usageStatsGranted = hasUsageStatsPermission(context),
         deviceAdminActive = isDeviceAdminActive(context),
-        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context)
+        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(context),
+        splitHelperEnabled = SplitScreenAccessibilityService.canSplitNow(context)
     )
 
     fun hasOverlayPermission(context: Context): Boolean =
@@ -123,6 +125,15 @@ object PermissionHelper {
     fun developerOptionsIntent(): Intent =
         Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun accessibilitySettingsIntent(): Intent =
+        SplitScreenAccessibilityService.accessibilitySettingsIntent()
+
+    fun appDetailsIntent(context: Context): Intent =
+        Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     fun openSafe(context: Context, intent: Intent): Boolean {
         return runCatching {

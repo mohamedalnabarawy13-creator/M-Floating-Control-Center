@@ -12,14 +12,15 @@ import com.example.data.MFloatingConfig
 import com.example.data.RuntimeStateHolder
 import com.example.data.WindowSizePreset
 
+import kotlinx.coroutines.delay
+
 data class LaunchResult(
     val launched: Boolean,
     val usedLaunchBounds: Boolean,
     val blockedFullscreen: Boolean,
     val bounds: Rect?,
     val messageAr: String,
-    val usedShizuku: Boolean = false,
-    val taskId: Int? = null
+    val usedSplitScreen: Boolean = false
 )
 
 object FreeformLauncher {
@@ -134,13 +135,19 @@ object FreeformLauncher {
     }
 
     fun canRequestFreeform(context: Context): Boolean =
-        ShizukuFreeformEngine.isReady() || DeviceDiagnostics.isFreeformLikelyAvailable(context)
+        DeviceDiagnostics.isFreeformLikelyAvailable(context)
+
+    fun canLaunchDualScreen(context: Context): Boolean =
+        SplitScreenAccessibilityService.canSplitNow(context) || canRequestFreeform(context)
 
     /**
-     * Async launch pipeline (recommended for UI & Overlay Service):
-     * 1. If Shizuku is READY -> launches the REAL native app via `am start --windowingMode 5`
-     *    and resizes its task directly over Minecraft (zero PC, zero root, no relogin!).
-     * 2. Otherwise -> delegates to standard `launchNativeApp` with strict full-screen guard.
+     * 100% standalone, offline-capable dual-window launch pipeline (NO Shizuku, NO Wi-Fi, NO PC, NO root):
+     * - SPLIT_ADJACENT (default): uses our built-in minimal Accessibility helper to toggle Android's
+     *   native split-screen right on top of Minecraft, waits for the split animation, then opens the
+     *   second app side-by-side using FLAG_ACTIVITY_LAUNCH_ADJACENT!
+     * - FREEFORM_FLOATING: uses standard ActivityOptions + launchBounds + windowingMode=5 when
+     *   Developer Options Freeform is enabled.
+     * - Never silently replaces Minecraft full-screen if neither helper nor Freeform is enabled!
      */
     suspend fun launchNativeAppAsync(
         context: Context,
@@ -148,57 +155,94 @@ object FreeformLauncher {
         label: String,
         config: MFloatingConfig,
         presetOverride: WindowSizePreset? = null,
-        launchMode: LaunchMode = LaunchMode.FREEFORM_FLOATING,
+        launchMode: LaunchMode = config.preferredLaunchMode,
         forceAllowFullscreen: Boolean = false
     ): LaunchResult {
-        if (launchMode == LaunchMode.FREEFORM_FLOATING && ShizukuFreeformEngine.refreshStatus(context) == ShizukuStatus.READY) {
-            val preset = presetOverride ?: config.defaultWindowPreset
-            val (screenW, screenH) = getDisplayBounds(context)
-            val pcts = presetPercentagesForOrientation(preset, screenW, screenH, config)
-            val rect = calculateBoundsPx(screenW, screenH, pcts[0], pcts[1], pcts[2], pcts[3])
+        val pm = context.packageManager
+        if (pm.getLaunchIntentForPackage(packageName) == null) {
+            return LaunchResult(
+                launched = false,
+                usedLaunchBounds = false,
+                blockedFullscreen = false,
+                bounds = null,
+                messageAr = "تعذر العثور على نشاط التشغيل للتطبيق: $label"
+            )
+        }
 
-            val outcome = ShizukuFreeformEngine.launchInFreeform(context, packageName, label, rect)
-            if (outcome.success) {
-                RuntimeStateHolder.setPendingBlockedApp(null)
-                RuntimeStateHolder.addOrUpdateSession(
-                    FloatingWindowSession(
-                        packageName = packageName,
-                        label = label,
-                        preset = preset,
-                        widthPercent = pcts[0],
-                        heightPercent = pcts[1],
-                        xPercent = pcts[2],
-                        yPercent = pcts[3],
-                        isMinimized = false,
-                        lastResultNote = outcome.messageAr,
-                        taskId = outcome.taskId,
-                        launchedViaShizuku = true
-                    )
-                )
-                return LaunchResult(
-                    launched = true,
-                    usedLaunchBounds = outcome.resized,
-                    blockedFullscreen = false,
-                    bounds = rect,
-                    messageAr = outcome.messageAr,
-                    usedShizuku = true,
-                    taskId = outcome.taskId
-                )
-            }
-            // If Shizuku failed and we want to protect Minecraft, show the warning card instead of replacing Minecraft
-            if (config.preventAccidentalFullscreen && !forceAllowFullscreen) {
+        // Path 1: Standalone offline Split-Screen (two real apps in one screen!)
+        if (launchMode == LaunchMode.SPLIT_ADJACENT && !forceAllowFullscreen) {
+            if (!SplitScreenAccessibilityService.isConnected()) {
+                val msg = if (SplitScreenAccessibilityService.isEnabledInSettings(context)) {
+                    "تم تفعيل مساعد التقسيم في الإعدادات لكن النظام لم يربطه بعد. أعد تشغيل الخدمة من إمكانية الوصول أو أعد تشغيل الموبايل."
+                } else {
+                    "فعّل «مساعد تقسيم الشاشة» المدمج داخل الموبايل (مرة واحدة وبدون نت أو تطبيقات خارجية) عشان نفتح $label بجانب ماين كرافت!"
+                }
                 RuntimeStateHolder.setPendingBlockedApp(packageName to label)
-                RuntimeStateHolder.setLastLaunchFeedback(outcome.messageAr)
+                RuntimeStateHolder.setLastLaunchFeedback(msg)
                 return LaunchResult(
                     launched = false,
                     usedLaunchBounds = false,
                     blockedFullscreen = true,
                     bounds = null,
-                    messageAr = outcome.messageAr,
-                    usedShizuku = true
+                    messageAr = msg
                 )
             }
+
+            val splitTriggered = SplitScreenAccessibilityService.toggleSplitScreen()
+            if (!splitTriggered) {
+                val msg =
+                    "نظام HyperOS رفض تقسيم الشاشة تلقائيًا في هذه اللحظة. تأكد من تفعيل «فرض قابلية تغيير حجم الأنشطة» في خيارات المطور، أو اضغط زر التطبيقات الأخيرة واختر نافذة عائمة."
+                RuntimeStateHolder.setPendingBlockedApp(packageName to label)
+                RuntimeStateHolder.setLastLaunchFeedback(msg)
+                return LaunchResult(
+                    launched = false,
+                    usedLaunchBounds = false,
+                    blockedFullscreen = true,
+                    bounds = null,
+                    messageAr = msg
+                )
+            }
+
+            // Wait briefly for HyperOS split-screen container animation to settle
+            delay(500L)
+            RuntimeStateHolder.setPendingBlockedApp(null)
+
+            val launchIntent = pm.getLaunchIntentForPackage(packageName)!!
+            launchIntent.addFlags(buildIntentFlags(LaunchMode.SPLIT_ADJACENT))
+            return runCatching {
+                context.startActivity(launchIntent)
+                val note = "تم فتح $label بجانب التطبيق الحالي في شاشة واحدة ✓"
+                val preset = presetOverride ?: config.defaultWindowPreset
+                RuntimeStateHolder.addOrUpdateSession(
+                    FloatingWindowSession(
+                        packageName = packageName,
+                        label = label,
+                        preset = preset,
+                        widthPercent = 50,
+                        heightPercent = 100,
+                        xPercent = 50,
+                        yPercent = 0,
+                        isMinimized = false,
+                        lastResultNote = note,
+                        usedSplitScreen = true
+                    )
+                )
+                LaunchResult(
+                    launched = true,
+                    usedLaunchBounds = false,
+                    blockedFullscreen = false,
+                    bounds = null,
+                    messageAr = note,
+                    usedSplitScreen = true
+                )
+            }.getOrElse { ex ->
+                val msg = "تم تقسيم الشاشة لكن تعذر إطلاق $label تلقائيًا: ${ex.localizedMessage ?: "مقيّد"}"
+                RuntimeStateHolder.setLastLaunchFeedback(msg)
+                LaunchResult(false, false, true, null, msg)
+            }
         }
+
+        // Path 2: Freeform (Developer Options) or explicit user override
         return launchNativeApp(
             context = context,
             packageName = packageName,
@@ -216,7 +260,7 @@ object FreeformLauncher {
         label: String,
         config: MFloatingConfig,
         presetOverride: WindowSizePreset? = null,
-        launchMode: LaunchMode = LaunchMode.FREEFORM_FLOATING,
+        launchMode: LaunchMode = config.preferredLaunchMode,
         forceAllowFullscreen: Boolean = false
     ): LaunchResult {
         val pm = context.packageManager
@@ -285,7 +329,7 @@ object FreeformLauncher {
                 launchMode == LaunchMode.SPLIT_ADJACENT ->
                     "تم إرسال طلب فتح $label بوضع تقسيم الشاشة بجانب التطبيق الحالي."
                 freeformAvailable && appliedBounds ->
-                    "تم إرسال طلب فتح $label كنافذة حرة (${wPct}% × ${hPct}%). لو فتح كامل، فعّل Shizuku لتشغيل حقيقي فوق ماين كرافت."
+                    "تم إرسال طلب فتح $label كنافذة حرة (${wPct}% × ${hPct}%). يعتمد تحجيمه الحر على HyperOS."
                 else ->
                     "تم فتح $label بملء الشاشة بناءً على اختيارك."
             }

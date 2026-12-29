@@ -42,8 +42,7 @@ import com.example.data.WindowSizePreset
 import com.example.recording.ScreenRecordService
 import com.example.system.FreeformLauncher
 import com.example.system.PermissionHelper
-import com.example.system.ShizukuFreeformEngine
-import com.example.system.ShizukuStatus
+import com.example.system.SplitScreenAccessibilityService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -499,55 +498,26 @@ class FloatingOverlayService : Service() {
                 hidePanel()
             },
             onMinimizeAllSessions = { RuntimeStateHolder.minimizeAllSessions() },
-            onCloseAllSessions = {
-                val sessions = RuntimeStateHolder.state.value.activeSessions
-                RuntimeStateHolder.clearAllSessions()
-                scope.launch {
-                    sessions.mapNotNull { it.taskId }.forEach { tid ->
-                        ShizukuFreeformEngine.closeTask(tid)
-                    }
-                }
-            },
-            onRemoveSession = { pkg ->
-                val taskId = RuntimeStateHolder.state.value.activeSessions
-                    .firstOrNull { it.packageName == pkg }?.taskId
-                RuntimeStateHolder.removeSession(pkg)
-                if (taskId != null) {
-                    scope.launch { ShizukuFreeformEngine.closeTask(taskId) }
-                }
-            },
+            onCloseAllSessions = { RuntimeStateHolder.clearAllSessions() },
+            onRemoveSession = { pkg -> RuntimeStateHolder.removeSession(pkg) },
             onToggleMinimizeSession = { pkg -> RuntimeStateHolder.toggleMinimizeSession(pkg) },
             onReturnToMain = {
                 RuntimeStateHolder.setPendingBlockedApp(null)
                 hidePanel()
                 FreeformLauncher.returnToMainApp(this)
             },
-            onShizukuAction = {
-                val st = ShizukuFreeformEngine.refreshStatus(this)
-                when (st) {
-                    ShizukuStatus.READY -> {
-                        scope.launch {
-                            val (_, msg) = ShizukuFreeformEngine.enableFreeformSystemFlags()
-                            Toast.makeText(this@FloatingOverlayService, msg, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                    ShizukuStatus.PERMISSION_REQUIRED -> {
-                        val requested = ShizukuFreeformEngine.requestPermission()
-                        if (!requested) {
-                            hidePanel()
-                            FreeformLauncher.returnToMainApp(this)
-                        } else {
-                            Toast.makeText(
-                                this,
-                                "وافق على طلب إذن Shizuku الظاهر الآن",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
-                    ShizukuStatus.NOT_RUNNING, ShizukuStatus.NOT_INSTALLED -> {
-                        hidePanel()
-                        ShizukuFreeformEngine.openShizukuOrDownload(this)
-                    }
+            onOpenSplitHelperSettings = {
+                hidePanel()
+                PermissionHelper.openSafe(this, PermissionHelper.accessibilitySettingsIntent())
+            },
+            onOpenRecentsForFloating = {
+                hidePanel()
+                if (!SplitScreenAccessibilityService.openRecents()) {
+                    Toast.makeText(
+                        this,
+                        "فعّل مساعد تقسيم الشاشة أو استخدم زر التطبيقات الأخيرة بالهاتف",
+                        Toast.LENGTH_LONG
+                    ).show()
                 }
             },
             onOpenDeveloperOptions = {

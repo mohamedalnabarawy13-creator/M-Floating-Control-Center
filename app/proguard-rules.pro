@@ -3,5 +3,5 @@
 -keep class com.example.overlay.FloatingOverlayService { *; }
 -keep class com.example.recording.ScreenRecordService { *; }
 -keep class com.example.recording.ScreenCaptureRequestActivity { *; }
--keep class rikka.shizuku.** { *; }
+-keep class com.example.system.SplitScreenAccessibilityService { *; }
 -keepattributes SourceFile,LineNumberTable

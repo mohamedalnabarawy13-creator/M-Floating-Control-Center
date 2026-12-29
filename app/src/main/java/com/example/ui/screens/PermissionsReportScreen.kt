@@ -56,7 +56,6 @@ import com.example.system.DeviceReport
 import com.example.system.FreeformLauncher
 import com.example.system.PermissionHelper
 import com.example.system.PermissionStatus
-import com.example.system.ShizukuStatus
 import com.example.ui.components.LuxuryCard
 import com.example.ui.components.LuxuryGoldCard
 import com.example.ui.components.SectionHeader
@@ -81,8 +80,8 @@ import com.example.ui.theme.WarningAmberContainer
 fun PermissionsReportScreen(
     permissions: PermissionStatus,
     deviceReport: DeviceReport,
-    shizukuStatus: ShizukuStatus,
-    onShizukuAction: () -> Unit,
+    splitHelperReady: Boolean,
+    onOpenSplitHelperSettings: () -> Unit,
     onRequestNotificationRuntime: () -> Unit,
     onRefreshStatus: () -> Unit,
     onTestLaunchApp: (packageName: String, label: String, preset: WindowSizePreset) -> Unit
@@ -113,20 +112,8 @@ fun PermissionsReportScreen(
             )
         }
 
-        // Shizuku Real Floating Windows Card (No PC, No Root — fixes Redmi 13 / HyperOS 3!)
+        // Standalone Offline Split-Screen Helper Card (ZERO Shizuku, ZERO Wi-Fi, ZERO PC!)
         item {
-            val isReady = shizukuStatus == ShizukuStatus.READY
-            val accent = when (shizukuStatus) {
-                ShizukuStatus.READY -> EmeraldBright
-                ShizukuStatus.PERMISSION_REQUIRED -> BrightGold
-                ShizukuStatus.NOT_RUNNING -> WarningAmber
-                ShizukuStatus.NOT_INSTALLED -> WarningAmber
-            }
-            val container = when (shizukuStatus) {
-                ShizukuStatus.READY -> EmeraldContainer
-                ShizukuStatus.PERMISSION_REQUIRED -> GoldContainer
-                ShizukuStatus.NOT_RUNNING, ShizukuStatus.NOT_INSTALLED -> WarningAmberContainer
-            }
             LuxuryGoldCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -134,59 +121,66 @@ fun PermissionsReportScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "محرك النوافذ الحقيقية فوق ماين كرافت (Shizuku)",
+                        text = "مساعد تقسيم الشاشة المدمج (بدون نت أو برامج خارجية)",
                         style = MaterialTheme.typography.titleSmall,
                         color = BrightGold,
                         modifier = Modifier.weight(1f)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     StatusPill(
-                        text = shizukuStatus.labelAr,
-                        accentColor = accent,
-                        containerColor = container
+                        text = if (splitHelperReady) "مفعّل وجاهز ✓" else "يحتاج تفعيل",
+                        accentColor = if (splitHelperReady) EmeraldBright else WarningAmber,
+                        containerColor = if (splitHelperReady) EmeraldContainer else WarningAmberContainer
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (isReady) {
-                        "جاهز! دلوقتي لما تضغط على تيك توك أو ChatGPT من الشريط العائم، هيفتح كنافذة صغيرة فوق ماين كرافت بدون ما تخرج من اللعبة أو تعيد تسجيل الدخول."
+                    text = if (splitHelperReady) {
+                        "جاهز 100% ويعمل بالبيانات أو الواي فاي أو بدون إنترنت! افتح ماين كرافت واضغط على تيك توك أو ChatGPT من الشريط العائم ليفتح التطبيقان معًا في شاشة واحدة."
                     } else {
-                        "على Redmi 13 (HyperOS 3) ده الحل الحقيقي عشان تفتح TikTok أو ChatGPT كنافذة صغيرة فوق ماين كرافت بدون كمبيوتر أو روت:\n" +
-                            "1) ثبّت تطبيق Shizuku الرسمي من زر التثبيت.\n" +
-                            "2) افتح خيارات المطور ← تصحيح الأخطاء اللاسلكي ← وصّل Shizuku مرة واحدة.\n" +
-                            "3) ارجع هنا واضغط «منح الإذن» ثم «تفعيل Freeform تلقائيًا»."
+                        "لا تحتاج لتنزيل أي تطبيق إضافي أو واي فاي:\n" +
+                            "1) اضغط «فتح إمكانية الوصول» بالأسفل وفعّل «M FLOATING - مساعد تقسيم الشاشة» (لا يقرأ أي محتوى من شاشتك).\n" +
+                            "2) لو ظهر لك «إعداد مقيّد / Restricted setting»: اضغط «معلومات التطبيق» ← الثلاث نقاط أعلى الشاشة ← السماح بالإعدادات المقيّدة ← ثم ارجع وفعّله.\n" +
+                            "3) اختياري مهم لماين كرافت: افتح خيارات المطور وفعّل «فرض قابلية تغيير حجم الأنشطة»."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = WarmIvory.copy(alpha = 0.9f)
                 )
                 Spacer(modifier = Modifier.height(10.dp))
-                val actionText = when (shizukuStatus) {
-                    ShizukuStatus.NOT_INSTALLED -> "تثبيت تطبيق Shizuku الرسمي"
-                    ShizukuStatus.NOT_RUNNING -> "فتح وتشغيل Shizuku"
-                    ShizukuStatus.PERMISSION_REQUIRED -> "منح إذن Shizuku الآن"
-                    ShizukuStatus.READY -> "تفعيل إعدادات Freeform تلقائيًا"
-                }
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
-                        onClick = onShizukuAction,
+                        onClick = onOpenSplitHelperSettings,
                         modifier = Modifier
-                            .weight(1f)
                             .height(48.dp)
-                            .testTag("shizuku_action_button"),
+                            .testTag("open_split_helper_button"),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (isReady) EmeraldAccent else ChampagneGold,
+                            containerColor = if (splitHelperReady) EmeraldAccent else ChampagneGold,
                             contentColor = ObsidianBlack
                         )
                     ) {
                         Text(
-                            text = actionText,
+                            text = if (splitHelperReady) "إدارة مساعد التقسيم" else "فتح إمكانية الوصول",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            PermissionHelper.openSafe(context, PermissionHelper.appDetailsIntent(context))
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("open_app_details_restricted_button"),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold)
+                    ) {
+                        Text("معلومات التطبيق (للإعدادات المقيّدة)", style = MaterialTheme.typography.labelMedium)
                     }
                     OutlinedButton(
                         onClick = {
@@ -194,10 +188,10 @@ fun PermissionsReportScreen(
                         },
                         modifier = Modifier
                             .height(48.dp)
-                            .testTag("shizuku_dev_options_button"),
+                            .testTag("split_dev_options_button"),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, ChampagneGold.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = BrightGold)
+                        border = BorderStroke(1.dp, EmeraldAccent.copy(alpha = 0.55f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = EmeraldBright)
                     ) {
                         Text("خيارات المطور", style = MaterialTheme.typography.labelMedium)
                     }
